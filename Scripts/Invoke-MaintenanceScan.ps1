@@ -50,7 +50,8 @@ param(
     [switch]$IncludeConditional,
     [string]$ReportDir = 'C:\Users\nayah\MaintenanceReports',
     [switch]$SkipDiskOptimize,
-    [switch]$NoReport
+    [switch]$NoReport,
+    [string]$TargetUserProfile = 'C:\Users\nayah'
 )
 
 Set-StrictMode -Version Latest
@@ -61,6 +62,20 @@ $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIden
     [Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin) {
     Write-Host "[INFO] Running without admin rights. ProgramData\WER and WSL compact may be skipped — all AppData targets will clean fine." -ForegroundColor Yellow
+}
+
+# ── Target the real user's profile ───────────────────────────────────────────
+# The scheduled task runs as SYSTEM, whose $env:LOCALAPPDATA etc. point to
+# C:\WINDOWS\system32\config\systemprofile. Until 15-10-2026 every user-cache
+# category cleaned that profile and reported "0 MB freed". Redirect the
+# variables (and npm/dotnet, which read them) to the user's profile instead.
+if ($TargetUserProfile -and (Test-Path $TargetUserProfile) -and $env:USERPROFILE -ne $TargetUserProfile) {
+    Write-Host "[INFO] Running as $env:USERNAME; cleaning profile $TargetUserProfile" -ForegroundColor Yellow
+    $env:USERPROFILE      = $TargetUserProfile
+    $env:LOCALAPPDATA     = Join-Path $TargetUserProfile 'AppData\Local'
+    $env:APPDATA          = Join-Path $TargetUserProfile 'AppData\Roaming'
+    $env:npm_config_cache = Join-Path $env:LOCALAPPDATA 'npm-cache'
+    $env:NUGET_PACKAGES   = Join-Path $TargetUserProfile '.nuget\packages'
 }
 
 # ── Report buffer ────────────────────────────────────────────────────────────
@@ -114,6 +129,34 @@ function Remove-SafeFolder {
             } catch { <# silently skip locked files #> }
         }
     return $freed
+}
+
+function Get-AgedItems {
+    # Items at the given depth under Path whose newest file is older than MinAgeDays.
+    # Depth 1 = direct children; depth 2 = grandchildren (e.g. Temp\claude\<project>\<session>).
+    param([string]$Path, [int]$Depth = 1, [double]$MinAgeDays = 1, [string[]]$Exclude = @())
+    if (-not (Test-Path $Path)) { return @() }
+    $items = @(Get-ChildItem $Path -Force -ErrorAction SilentlyContinue | Where-Object Name -notin $Exclude)
+    for ($i = 1; $i -lt $Depth; $i++) {
+        $items = @($items | Where-Object PSIsContainer | ForEach-Object { Get-ChildItem $_.FullName -Force -ErrorAction SilentlyContinue })
+    }
+    $cutoff = (Get-Date).AddDays(-$MinAgeDays)
+    @($items | Where-Object {
+        $newest = if ($_.PSIsContainer) {
+            Get-ChildItem $_.FullName -Recurse -Force -File -ErrorAction SilentlyContinue |
+                Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty LastWriteTime
+        } else { $_.LastWriteTime }
+        (-not $newest -or $newest -lt $cutoff) -and $_.LastWriteTime -lt $cutoff
+    })
+}
+
+function Get-AgedSize {
+    param($cat)
+    $bytes = 0L
+    foreach ($it in (Get-AgedItems $cat.Paths[0] $cat.Depth $cat.MinAgeDays $cat.Exclude)) {
+        $bytes += if ($it.PSIsContainer) { Get-FolderSize $it.FullName } else { $it.Length }
+    }
+    $bytes
 }
 
 function Format-MB { param([long]$Bytes) [math]::Round($Bytes / 1MB, 1) }
@@ -178,15 +221,14 @@ $SafeCategories = @(
         }
     },
     [ordered]@{
-        Label   = 'NuGet HTTP cache + global packages (~/.nuget/packages)'
-        Note    = 'Runs: dotnet nuget locals all --clear. Packages auto-restore on next build.'
-        Paths   = @(
-            "$env:LOCALAPPDATA\NuGet",
-            "$env:USERPROFILE\.nuget\packages"
-        )
+        Label   = 'NuGet HTTP / temp / plugins caches'
+        Note    = 'Global packages (~/.nuget/packages) are kept: a live restore in class needs them.'
+        Paths   = @("$env:LOCALAPPDATA\NuGet")
         Mode    = 'Command'
         Command = {
-            dotnet nuget locals all --clear 2>&1 | ForEach-Object { Write-Report "  dotnet nuget: $_" }
+            foreach ($kind in 'http-cache', 'temp', 'plugins-cache') {
+                dotnet nuget locals $kind --clear 2>&1 | ForEach-Object { Write-Report "  dotnet nuget: $_" }
+            }
         }
     },
     [ordered]@{
@@ -196,10 +238,22 @@ $SafeCategories = @(
         Mode    = 'DynamicAzFunc'
     },
     [ordered]@{
-        Label   = 'User Temp folder'
-        Note    = 'Locked files are skipped automatically'
-        Paths   = @("$env:LOCALAPPDATA\Temp")
-        Mode    = 'Folder'
+        Label      = 'User Temp folder (items idle > 1 day, except claude)'
+        Note       = 'Locked files are skipped automatically; Temp\claude has its own category'
+        Paths      = @("$env:LOCALAPPDATA\Temp")
+        Mode       = 'Aged'
+        Depth      = 1
+        MinAgeDays = 1
+        Exclude    = @('claude')
+    },
+    [ordered]@{
+        Label      = 'Claude Code session scratchpads (idle > 14 days)'
+        Note       = 'Temp\claude\<project>\<session> only; chats (~\.claude\projects) are never touched'
+        Paths      = @("$env:LOCALAPPDATA\Temp\claude")
+        Mode       = 'Aged'
+        Depth      = 2
+        MinAgeDays = 14
+        Exclude    = @()
     },
     [ordered]@{
         Label   = 'Windows Error Reporting (WER) archives'
@@ -446,7 +500,8 @@ $totalReclaimable = 0L
 function Measure-Category {
     param($cat)
     $bytes = 0L
-    foreach ($p in $cat.Paths) { $bytes += Get-FolderSize $p }
+    if ($cat.Mode -eq 'Aged') { $bytes = Get-AgedSize $cat }
+    else { foreach ($p in $cat.Paths) { $bytes += Get-FolderSize $p } }
     $cat['ScannedBytes'] = $bytes
     return $bytes
 }
@@ -503,6 +558,17 @@ if ($Clean) {
                 foreach ($p in $cat.Paths) {
                     if (Test-Path $p) {
                         $freed += Remove-SafeFolder $p $cat.Label
+                    }
+                }
+                Write-Report "  CLEANED: $($cat.Label)  →  $(Format-MB $freed) MB freed" 'OK'
+            }
+            'Aged' {
+                foreach ($it in (Get-AgedItems $cat.Paths[0] $cat.Depth $cat.MinAgeDays $cat.Exclude)) {
+                    if ($it.PSIsContainer) {
+                        $freed += Remove-SafeFolder $it.FullName $cat.Label
+                        Remove-Item $it.FullName -Force -Recurse -ErrorAction SilentlyContinue
+                    } else {
+                        try { $len = $it.Length; Remove-Item $it.FullName -Force -ErrorAction Stop; $freed += $len } catch { }
                     }
                 }
                 Write-Report "  CLEANED: $($cat.Label)  →  $(Format-MB $freed) MB freed" 'OK'
