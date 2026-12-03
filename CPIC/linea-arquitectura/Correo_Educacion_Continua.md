@@ -16,7 +16,7 @@ Les solicito respetuosamente:
 2. Autorizar el conversatorio gratuito de validación.
 3. Confirmar los datos administrativos listados en la sección 10: cupo, nota de aprobación, plazo de entrega final, certificado de 40 horas y tarifa 2027.
 
-El documento incluye una muestra simulada del material para valorar su nivel y su estilo. También incluye una declaración de independencia: la propuesta se basa solo en fuentes públicas y no guarda relación con el estudio presentado a la Junta Directiva.
+El documento incluye una muestra simulada del material para valorar su nivel y su estilo. En el anexo A va completo el segundo nivel, «Arquitectura de Software 2: modernizar y evolucionar», que solo se abriría si el primero deja 25 personas aprobadas o más; juntos formarían un programa de 40 horas. También incluye una declaración de independencia: la propuesta se basa solo en fuentes públicas y no guarda relación con el estudio presentado a la Junta Directiva.
 
 Quedo a su disposición para una reunión.
 
