@@ -1,0 +1,825 @@
+<title>Línea de Arquitectura CPIC</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=Source+Sans+3:ital,wght@0,400;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: tablero de planificación en una columna. Arriba el estado (hecho / sigue / decide), luego el wayfinder, las dos fichas, el mapa y los pendientes. Estética de plano técnico: retícula tenue, cajas tipo C4, azul cobalto y ámbar para lo pendiente. */
+:root{
+  --bg:#F2F4F7; --grid:rgba(31,72,160,.05); --surface:#FFFFFF; --surface-2:#E8ECF3; --ink:#141C2B; --muted:#56627A; --line:#D2D9E5;
+  --accent:#1F48A0; --accent-soft:#DFE7F7; --on-accent:#FFFFFF;
+  --amber:#9A5B00; --amber-soft:#F8EBD3;
+  --ok:#25744A; --ok-soft:#DDF0E4; --bad:#A3382E; --bad-soft:#F6E0DC;
+  --pub:#2D5C98; --pub-soft:#E0E9F5; --priv:#6A5E12; --priv-soft:#EFEBCF; --part:#4A5660; --part-soft:#E6EAEC;
+  --seg1:#1F48A0; --seg2:#5B7FCC; --seg3:#9DB3E3; --seg4:#C9893A; --seg5:#7A8AA5; --seg6:#25744A; --seg7:#B5BFD0;
+  --f-display:"Archivo","Segoe UI",system-ui,sans-serif;
+  --f-body:"Source Sans 3","Segoe UI",system-ui,sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#0E131C; --grid:rgba(120,160,240,.05); --surface:#151C28; --surface-2:#1C2533; --ink:#E5EAF3; --muted:#9AA6BC; --line:#2A3446;
+    --accent:#8CAEF5; --accent-soft:#1A2A48; --on-accent:#0E131C;
+    --amber:#E8B25E; --amber-soft:#3A2C14;
+    --ok:#6FC896; --ok-soft:#163022; --bad:#EE8A7C; --bad-soft:#3A1F1B;
+    --pub:#8FB6EA; --pub-soft:#1B2B40; --priv:#D3C97C; --priv-soft:#2E2C17; --part:#B9C3C9; --part-soft:#26323A;
+    --seg1:#8CAEF5; --seg2:#5E83CF; --seg3:#3B5A97; --seg4:#E0A452; --seg5:#7D8BA3; --seg6:#6FC896; --seg7:#3A4558;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#0E131C; --grid:rgba(120,160,240,.05); --surface:#151C28; --surface-2:#1C2533; --ink:#E5EAF3; --muted:#9AA6BC; --line:#2A3446;
+  --accent:#8CAEF5; --accent-soft:#1A2A48; --on-accent:#0E131C;
+  --amber:#E8B25E; --amber-soft:#3A2C14;
+  --ok:#6FC896; --ok-soft:#163022; --bad:#EE8A7C; --bad-soft:#3A1F1B;
+  --pub:#8FB6EA; --pub-soft:#1B2B40; --priv:#D3C97C; --priv-soft:#2E2C17; --part:#B9C3C9; --part-soft:#26323A;
+  --seg1:#8CAEF5; --seg2:#5E83CF; --seg3:#3B5A97; --seg4:#E0A452; --seg5:#7D8BA3; --seg6:#6FC896; --seg7:#3A4558;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:64px}
+@media (prefers-reduced-motion: reduce){html{scroll-behavior:auto}*{transition:none!important;animation:none!important}}
+body{background:var(--bg);color:var(--ink);font:16.5px/1.55 var(--f-body);
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:28px 28px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 48px}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
+.wrap{max-width:1080px;margin-inline:auto}
+h1,h2,h3,h4{font-family:var(--f-display);line-height:1.15;text-wrap:balance;margin:0}
+h1{font-size:clamp(1.9rem,4.4vw,2.8rem);font-weight:800;letter-spacing:-.015em}
+h2{font-size:clamp(1.4rem,3vw,1.85rem);font-weight:700}
+h3{font-size:1.12rem;font-weight:700}
+h4{font-size:1rem;font-weight:700}
+p{margin:0}
+a{color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+.mono{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+.eyebrow{font-family:var(--f-mono);font-size:.74rem;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.muted{color:var(--muted)}
+.small{font-size:.9rem}
+
+header.top{padding-block:36px 22px;display:grid;gap:16px}
+.lede{max-width:70ch;font-size:1.08rem}
+.meta{display:flex;flex-wrap:wrap;gap:6px 18px;color:var(--muted);font-size:.92rem}
+.meta b{color:var(--ink);font-weight:600}
+.pills{display:flex;flex-wrap:wrap;gap:8px}
+.pill{display:inline-flex;align-items:center;gap:6px;font:600 .74rem/1 var(--f-mono);letter-spacing:.04em;padding:6px 10px;border-radius:999px;white-space:nowrap}
+.pill::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.pill.ok{background:var(--ok-soft);color:var(--ok)}
+.pill.wait{background:var(--amber-soft);color:var(--amber)}
+.pill.info{background:var(--accent-soft);color:var(--accent)}
+.pill.no{background:var(--bad-soft);color:var(--bad)}
+
+nav.tabs{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);border-bottom:1px solid var(--line);margin-inline:calc(-1 * max(16px,env(safe-area-inset-left,0px))) calc(-1 * max(16px,env(safe-area-inset-right,0px)));padding:8px max(16px,env(safe-area-inset-right,0px)) 8px max(16px,env(safe-area-inset-left,0px));overflow-x:auto;white-space:nowrap;scrollbar-width:none}
+nav.tabs::-webkit-scrollbar{display:none}
+nav.tabs .inner{max-width:1080px;margin-inline:auto;display:flex;gap:6px}
+nav.tabs a{display:inline-block;padding:6px 12px;border-radius:999px;text-decoration:none;color:var(--muted);font-weight:600;font-size:.92rem}
+nav.tabs a:hover{background:var(--surface-2);color:var(--ink)}
+nav.tabs a.cur{background:var(--ink);color:var(--bg)}
+
+section{padding-block:40px 6px;display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
+section>*,.course>*,.box>*,.cols2>*,.cols3>*,.proscons>*,.sessions>*{min-width:0}
+.course{grid-template-columns:minmax(0,1fr)}
+.sec-head{display:grid;gap:6px;max-width:74ch}
+.sec-head p{color:var(--muted)}
+.box{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px 18px;display:grid;gap:10px;align-content:start;min-width:0}
+.box ul,.box ol{margin:0;padding-left:20px;display:grid;gap:6px}
+.cols2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;align-items:start}
+.cols3{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px;align-items:start}
+
+/* Estado */
+.status{display:grid;grid-template-columns:1fr 1.25fr;gap:14px;align-items:start}
+.log{list-style:none;margin:0;padding:0;display:grid}
+.log li{display:grid;grid-template-columns:5.6rem 1fr;gap:4px 12px;padding:10px 0;border-top:1px solid var(--line)}
+.log li:first-child{border-top:0;padding-top:2px}
+.log .d{font:600 .78rem var(--f-mono);color:var(--ok);padding-top:2px}
+.log b{font-weight:700}
+.log p{color:var(--muted);font-size:.93rem}
+.next{list-style:none;margin:0;padding:0;display:grid;counter-reset:n}
+.next li{counter-increment:n;display:grid;grid-template-columns:2rem 1fr;gap:4px 10px;padding:10px 0;border-top:1px solid var(--line)}
+.next li:first-child{border-top:0;padding-top:2px}
+.next li::before{content:counter(n);font:600 .8rem var(--f-mono);color:var(--on-accent);background:var(--accent);border-radius:6px;width:1.6rem;height:1.6rem;display:grid;place-items:center}
+.next li.later::before{background:var(--surface-2);color:var(--muted)}
+.next b{font-weight:700}
+.next p{color:var(--muted);font-size:.93rem}
+.when{font:600 .7rem var(--f-mono);color:var(--amber);letter-spacing:.04em;text-transform:uppercase;margin-left:6px;white-space:nowrap}
+
+.tbl-wrap{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+table{border-collapse:collapse;width:100%;font-size:.93rem}
+th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line)}
+thead th{font-family:var(--f-mono);font-size:.7rem;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);font-weight:600;background:var(--surface-2);white-space:nowrap}
+tbody tr:last-child td,tbody tr:last-child th{border-bottom:0}
+tbody th{font-weight:700;font-family:var(--f-body)}
+td.num{font-variant-numeric:tabular-nums;white-space:nowrap;font-family:var(--f-mono);font-size:.86rem}
+table.dec{min-width:640px}
+table.wide{min-width:760px}
+.lvl{display:inline-block;font:600 .66rem var(--f-mono);letter-spacing:.04em;text-transform:uppercase;padding:2px 7px;border-radius:4px;white-space:nowrap}
+.lvl.none{background:var(--ok-soft);color:var(--ok)}
+.lvl.low{background:var(--amber-soft);color:var(--amber)}
+.tag{display:inline-block;font:600 .66rem var(--f-mono);letter-spacing:.05em;text-transform:uppercase;padding:1px 7px;border-radius:4px;margin-right:6px;vertical-align:1px}
+.tag.cpic{background:var(--accent-soft);color:var(--accent)}
+.tag.part{background:var(--part-soft);color:var(--part)}
+.tag.pub{background:var(--pub-soft);color:var(--pub)}
+.tag.priv{background:var(--priv-soft);color:var(--priv)}
+.lbl{font:600 .66rem var(--f-mono);padding:1px 5px;border-radius:4px;background:var(--surface-2);color:var(--muted);white-space:nowrap}
+
+/* Wayfinder */
+.thesis{font-family:var(--f-display);font-size:1.15rem;font-weight:600;border-left:4px solid var(--accent);padding:4px 0 4px 16px;max-width:74ch}
+.finding{border-left:4px solid var(--amber);background:var(--amber-soft);border-radius:0 12px 12px 0;padding:14px 18px;display:grid;gap:8px}
+.finding h3{color:var(--amber)}
+.segbar{display:flex;height:30px;border-radius:6px;overflow:hidden;border:1px solid var(--line)}
+.segbar i{display:block;height:100%}
+.seglegend{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:6px 18px;font-size:.9rem}
+.seglegend span{display:flex;gap:8px;align-items:baseline}
+.seglegend i{flex:none;width:11px;height:11px;border-radius:3px;transform:translateY(1px)}
+.seglegend b{font-family:var(--f-mono);font-size:.8rem;font-weight:600;margin-left:auto;padding-left:8px;white-space:nowrap}
+
+.scen{display:inline-flex;border:1px solid var(--line);border-radius:999px;padding:3px;background:var(--surface);flex-wrap:wrap}
+.scen button{font:inherit;font-size:.9rem;font-weight:600;border:0;background:none;color:var(--muted);padding:6px 14px;border-radius:999px;cursor:pointer;min-height:36px}
+.scen button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.funnel{display:grid;gap:6px}
+.frow{display:grid;grid-template-columns:minmax(0,15rem) 1fr 4.4rem;gap:12px;align-items:center;font-size:.92rem}
+.frow .t{line-height:1.25}
+.frow .t small{display:block;color:var(--muted);font-size:.8rem}
+.frow .tr{height:20px;background:var(--surface-2);border-radius:4px;position:relative}
+.frow .fl{position:absolute;inset:0 auto 0 0;background:var(--accent);border-radius:4px;transition:width .35s ease;min-width:2px}
+.frow.add .fl{background:var(--amber)}
+.frow .v{font:600 .9rem var(--f-mono);text-align:right;font-variant-numeric:tabular-nums}
+.total{display:grid;gap:8px;padding-top:6px}
+.meter{position:relative;height:34px;background:var(--surface-2);border-radius:6px}
+.meter .m{position:absolute;inset:0 auto 0 0;border-radius:6px;transition:width .35s ease,background .2s}
+.meter .th{position:absolute;top:-6px;bottom:-6px;width:2px;background:var(--ink)}
+.meter .thl{position:absolute;top:-22px;transform:translateX(-50%);font:600 .72rem var(--f-mono);color:var(--ink);white-space:nowrap}
+.totline{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}
+.totline .big{font:800 2rem var(--f-display);font-variant-numeric:tabular-nums}
+.rule{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.rule div{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:grid;gap:4px;align-content:start}
+.rule .d{font:600 .78rem var(--f-mono);color:var(--accent)}
+.rule p{font-size:.92rem}
+
+/* Fichas */
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px 22px;margin:0}
+.facts div{display:grid;gap:2px;align-content:start}
+.facts dt{font-family:var(--f-mono);font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.facts dd{margin:0;font-size:.97rem}
+.course{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:22px clamp(16px,3vw,28px);display:grid;gap:20px}
+.course.alt{border-style:dashed;border-color:var(--amber)}
+.course-head{display:grid;gap:8px}
+.course-head h3{font-size:1.5rem}
+.sessions{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
+.sess{border:1.5px solid var(--line);border-radius:10px;padding:14px 16px;display:grid;gap:8px;align-content:start;background:var(--bg);min-width:0}
+.sess .k{font:600 .78rem var(--f-mono);color:var(--accent)}
+.sess h4{font-size:1.02rem}
+.sess ul{margin:0;padding-left:18px;display:grid;gap:3px;font-size:.9rem}
+.sess .prod{font-size:.9rem;border-top:1px dashed var(--line);padding-top:8px}
+.sess .prod em{font-style:normal;font:600 .68rem var(--f-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--ok);margin-right:6px}
+.sess .tool{font:600 .74rem var(--f-mono);color:var(--amber)}
+.sess .pano{font-size:.84rem;color:var(--muted)}
+.sess .ia{font-size:.86rem;background:var(--accent-soft);border-radius:6px;padding:6px 8px}
+.sess .ia b{font:600 .64rem var(--f-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--accent);margin-right:6px}
+.hooks{display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:.84rem}
+.hooks span{padding:6px 8px;border-radius:6px}
+.hooks .p{background:var(--pub-soft);color:var(--ink)}
+.hooks .v{background:var(--priv-soft);color:var(--ink)}
+.hooks b{display:block;font:600 .64rem var(--f-mono);letter-spacing:.06em;text-transform:uppercase}
+.hooks .p b{color:var(--pub)} .hooks .v b{color:var(--priv)}
+
+.mins{display:grid;gap:6px}
+.mrow{display:grid;grid-template-columns:2.4rem 1fr 3.2rem;gap:10px;align-items:center}
+.mrow .k{font:600 .8rem var(--f-mono);color:var(--muted)}
+.mrow .bar{display:flex;height:22px;border-radius:4px;overflow:hidden}
+.mrow .bar i{display:block;height:100%}
+.mrow .v{font:600 .8rem var(--f-mono);text-align:right}
+.mlegend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.82rem;color:var(--muted)}
+.mlegend span::before{content:"";display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px;background:var(--c)}
+
+.proscons{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:14px}
+.pc{border-radius:10px;padding:14px 16px;display:grid;gap:8px;align-content:start}
+.pc.pro{background:var(--ok-soft)} .pc.con{background:var(--bad-soft)}
+.pc h4{font-size:.98rem} .pc.pro h4{color:var(--ok)} .pc.con h4{color:var(--bad)}
+.pc ul{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+.pc li{font-size:.93rem;line-height:1.4}
+.scores{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}
+.score{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;align-items:center}
+.score .n{font:800 1.9rem var(--f-display);color:var(--accent);grid-row:span 2}
+.score .pips{display:flex;gap:3px}
+.score .pips i{width:14px;height:8px;border-radius:2px;background:var(--line)}
+.score .pips i.f{background:var(--accent)}
+.score p{font-size:.88rem;color:var(--muted);grid-column:1 / -1}
+
+.map{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow-x:auto;padding:10px}
+.map svg{display:block;width:100%;min-width:720px;height:auto}
+.map .bx{fill:var(--surface);stroke:var(--line);stroke-width:1.5}
+.map .bx.main{fill:var(--accent-soft);stroke:var(--accent);stroke-width:2}
+.map .bx.alt{fill:var(--amber-soft);stroke:var(--amber);stroke-width:1.8;stroke-dasharray:6 4}
+.map .bx.dim{fill:var(--bg);stroke-dasharray:3 3}
+.map text{fill:var(--ink);font-family:var(--f-body);font-size:13px}
+.map text.l{font-family:var(--f-mono);font-size:10px;fill:var(--muted);letter-spacing:.05em}
+.map text.h{font-family:var(--f-mono);font-size:10.5px;fill:var(--muted)}
+.map .ed{fill:none;stroke:var(--muted);stroke-width:1.5;marker-end:url(#ar)}
+.map .ed.alt{stroke:var(--amber);stroke-dasharray:5 4;marker-end:url(#ara)}
+.map #ar path{fill:var(--muted)} .map #ara path{fill:var(--amber)}
+
+ul.todo{margin:0;padding:0;list-style:none;display:grid;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+ul.todo li{display:grid;grid-template-columns:1.6rem 1fr;gap:10px;padding:11px 16px;border-top:1px solid var(--line);font-size:.96rem}
+ul.todo li:first-child{border-top:0}
+ul.todo li::before{content:"";width:14px;height:14px;border:2px solid var(--amber);border-radius:3px;margin-top:4px}
+ul.todo li.crit::before{background:var(--amber)}
+
+.report{display:grid;gap:10px}
+.btn{font:inherit;font-weight:600;font-size:.94rem;border:1px solid var(--accent);background:var(--accent);color:var(--on-accent);padding:8px 16px;border-radius:8px;cursor:pointer;justify-self:start;min-height:40px}
+.btn.ghost{background:var(--surface);color:var(--accent)}
+pre.md{margin:0;max-height:70vh;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;font:13px/1.5 var(--f-mono);white-space:pre-wrap;word-break:break-word;color:var(--ink)}
+footer{padding-block:36px 8px;color:var(--muted);font-size:.86rem;display:grid;gap:6px;max-width:82ch}
+
+@media (max-width:760px){
+  .status{grid-template-columns:1fr}
+  .frow{grid-template-columns:minmax(0,1fr) 4rem;row-gap:4px}
+  .frow .tr{grid-column:1 / -1;grid-row:2}
+  .hooks{grid-template-columns:1fr}
+  .log li{grid-template-columns:1fr}
+}
+</style>
+
+<div class="wrap">
+<header class="top">
+  <span class="eyebrow">CPIC · Educación Continua · Línea nueva de arquitectura y aceleración con IA · decisiones tomadas el 02-12-2026</span>
+  <h1>Línea de Arquitectura del CPIC</h1>
+  <p class="lede">Dos cursos de 20 horas que no chocan con la ruta de IA. «Arquitectura de Software 1: decidir, documentar y defender» es el primero. «Aceleración del desarrollo con IA para equipos» le sigue un ciclo después, como salida alterna para quien no llevará los ocho módulos de IA. Esta página dice qué está hecho, qué sigue, qué le toca decidir y cuál es el alcance final de cada curso.</p>
+  <div class="meta"><span>Propuesta de <b>Jairo Alberto Zúñiga Gómez</b></span><span>Actualizada: <b class="mono">02-12-2026</b></span><span>Base: wayfinder con 79 fuentes públicas consultadas el 02-12-2026 y la ruta de IA revisada del 28-09-2026</span></div>
+  <div class="pills">
+    <span class="pill ok">Wayfinder hecho</span>
+    <span class="pill ok">Ficha de Arquitectura 1 completa</span>
+    <span class="pill ok">Ficha abreviada de Aceleración</span>
+    <span class="pill ok">8 decisiones tomadas</span>
+    <span class="pill wait">17 pendientes con el CPIC</span>
+    <span class="pill no">Nada enviado al CPIC</span>
+  </div>
+</header>
+
+<nav class="tabs" aria-label="Secciones"><div class="inner">
+  <a href="#estado">Estado</a>
+  <a href="#decisiones">Decisiones</a>
+  <a href="#wayfinder">Wayfinder</a>
+  <a href="#matricula">20 matrículas</a>
+  <a href="#arq1">Arquitectura 1</a>
+  <a href="#acel">Aceleración con IA</a>
+  <a href="#mapa">Mapa de la línea</a>
+  <a href="#pendientes">Pendientes CPIC</a>
+  <a href="#informe">Informe completo</a>
+</div></nav>
+
+<section id="estado">
+  <div class="sec-head">
+    <span class="eyebrow">Bitácora</span>
+    <h2>Qué hemos hecho y qué sigue</h2>
+  </div>
+  <div class="status">
+    <div class="box">
+      <h3>Hecho</h3>
+      <ul class="log">
+        <li><span class="d">28-09-2026</span><div><b>Ruta de IA revisada</b><p>Ocho módulos en dos niveles. Es la referencia para probar que la línea nueva no se traslapa.</p></div></li>
+        <li><span class="d">02-12-2026</span><div><b>Wayfinder del gremio</b><p>Perfil estimado, motivadores por segmento, reglas del Servicio Civil, competencia, embudo hacia 20 matrículas y cinco bifurcaciones de diseño.</p></div></li>
+        <li><span class="d">02-12-2026</span><div><b>Alcance final de Arquitectura 1</b><p>Seis sesiones, caso de dos carriles, evaluación y presupuesto de minutos: cabe en 900 minutos más 180 de margen.</p></div></li>
+        <li><span class="d">02-12-2026</span><div><b>Ficha abreviada de Aceleración con IA</b><p>Salida alterna de la ruta, con una tabla de lo que se toma de cada módulo y un puente hacia Desarrollo N2.</p></div></li>
+        <li><span class="d">02-12-2026</span><div><b>Revisión adversaria</b><p>Se recortó la sesión 6 y la 3, se quitaron las presentaciones orales y se eliminó la promesa de puntos de carrera profesional.</p></div></li>
+        <li><span class="d">02-12-2026</span><div><b>Ocho decisiones tomadas</b><p>Curso mixto y agnóstico, IA como hilo transversal (sistemas con IA), Arquitectura 2 «Modernizar y evolucionar», nota de 80 y caso compartido. La ficha ya las refleja.</p></div></li>
+      </ul>
+    </div>
+    <div class="box">
+      <h3>Sigue</h3>
+      <ol class="next">
+        <li><div><b>Validar la carga del hilo de IA</b><span class="when">diciembre</span><p>El margen bajó de 180 a 105 minutos. Revisión adversaria de la S3, la sesión más apretada, antes de construir el material.</p></div></li>
+        <li><div><b>Confirmar con Educación Continua los seis pendientes críticos</b><span class="when">diciembre</span><p>Personas activas, cupo mínimo y máximo, certificado global de 40 horas, nota y asistencia, entrega a 7 días y salas simultáneas.</p></div></li>
+        <li><div><b>Leer el temario de «Desarrollo de Software con IA: De la Especificación al Código»</b><span class="when">diciembre</span><p>No se pudo consultar. Antes de proponer Aceleración hay que coordinar con ese curso y con «Aplicaciones con IA codex».</p></div></li>
+        <li><div><b>Construir el Caso Puente</b><span class="when">enero</span><p>Expediente del caso de seis páginas con el componente de IA, hojas de restricciones de los dos carriles, siete plantillas y un expediente de ejemplo para publicar.</p></div></li>
+        <li><div><b>Conversatorio gratuito y lista de interés</b><span class="when">enero y febrero 2027</span><p>«¿Arranque único o por etapas?», más un aviso de cinco minutos dentro de Microservicios III.</p></div></li>
+        <li><div><b>Regla de apertura y primera cohorte</b><span class="when">abril y mayo 2027</span><p>Puntos de control en el día −21 (lista) y el día −7 (matrículas pagadas).</p></div></li>
+        <li class="later"><div><b>Ficha completa de Aceleración con IA</b><span class="when">tercer trimestre 2027</span><p>Solo después de Arquitectura 1 y lejos del trimestre de Desarrollo N1.</p></div></li>
+      </ol>
+    </div>
+  </div>
+  <div class="box">
+    <h3>De paso, conviene corregir</h3>
+    <ul>
+      <li>La ficha de Microservicios III (enero y febrero de 2027) menciona .NET 8, que quedó sin soporte el 10-11-2026. Pasar a .NET 10.</li>
+      <li>La sección de precio de la ruta de IA sugiere ₡90.000 a ₡110.000 para público general; el CPIC cobra ₡67.000.</li>
+      <li>Tres cursos del CPIC comparten los jueves del 14 de enero al 18 de febrero de 2027. Para la línea nueva: martes o miércoles.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="decisiones">
+  <div class="sec-head">
+    <span class="eyebrow">Decidido el 02-12-2026</span>
+    <h2>Ocho decisiones tomadas</h2>
+  </div>
+  <div class="tbl-wrap"><table class="dec">
+    <thead><tr><th>Decisión</th><th>Lo que se decidió</th><th>Qué implica</th></tr></thead>
+    <tbody>
+      <tr><th>¿Un curso general o dos, público y privado?</th><td><span class="pill ok">Uno, mixto</span> con caso de dos carriles; variante in house después</td><td>La negociación entre carriles de la S4 se mantiene como práctica central.</td></tr>
+      <tr><th>¿Una plataforma o neutral?</th><td><span class="pill ok">Agnóstico</span> sin plataforma</td><td>Como no se programa, no se ata a un lenguaje: atrae a quien trabaja en Java, Oracle, COBOL o .NET. La demostración de la S5 usa un inventario de dependencias genérico. <span class="lbl">cambió la recomendación</span></td></tr>
+      <tr><th>¿Nivel 1 y nivel 2?</th><td><span class="pill ok">N1 ahora</span> · N2 «Modernizar y evolucionar» si quedan 25 aprobados</td><td>Arquitectura 2 profundiza en DDD estratégico, estrategias de migración y datos, y contratación por etapas. Agnóstico y sin código.</td></tr>
+      <tr><th>¿Cuánta IA dentro de arquitectura?</th><td><span class="pill ok">Sistemas con IA</span> como hilo transversal</td><td>El caso trae un componente de IA desde el día 1; el arquitecto decide dónde vive el modelo, qué datos salen, cuánto cuesta y quién supervisa. No se construye nada. El margen baja de 180 a 105 minutos. <span class="lbl">cambió la recomendación</span></td></tr>
+      <tr><th>¿Mencionar certificaciones?</th><td><span class="pill ok">Solo afinidad</span> con iSAQB CPSA-F</td><td>Sin logotipos ni promesa de preparación; el currículo exige licencia.</td></tr>
+      <tr><th>¿Aceleración con IA como curso aparte?</th><td><span class="pill ok">Sí, después de Arquitectura 1</span></td><td>Tercer trimestre de 2027, con los tres candados. Este sí usa C#, porque es de código.</td></tr>
+      <tr><th>¿Caso compartido entre los dos cursos?</th><td><span class="pill ok">Mismo universo</span> (Caso Puente), artefactos distintos</td><td>Desarrollo N1 de la ruta no usa el mismo repositorio.</td></tr>
+      <tr><th>¿Nota mínima?</th><td><span class="pill ok">80</span> con entrega final hasta 7 días después de la S6</td><td>Alineada con la DGSC. El 30 % sale de productos hechos en clase. Falta confirmarla con el CPIC.</td></tr>
+    </tbody>
+  </table></div>
+  <div class="box">
+    <h3>Qué es «arquitectura de sistemas con IA» en este curso</h3>
+    <p class="small">El arquitecto <b>decide cómo meter un componente de IA</b> en un sistema; no lo programa. En el Caso Puente, CoopeSendero quiere un servicio que preclasifique las 40.000 solicitudes de Crédito Semilla en 72 horas. Las preguntas que se practican:</p>
+    <ul class="small">
+      <li><b>Atributos de calidad propios:</b> no determinismo, latencia, costo por consulta, error aceptable y qué pasa si el modelo no responde (plan B).</li>
+      <li><b>Dónde vive el modelo:</b> API externa, nube del proveedor o modelo local; qué datos salen del país (Ley 8968), neutralidad y salida de proveedor.</li>
+      <li><b>Qué patrón conviene:</b> reglas clásicas, un modelo con instrucciones, RAG o un agente; flujo fijo frente a agente autónomo.</li>
+      <li><b>Supervisión humana:</b> qué decide la IA, qué decide una persona, cómo se audita y cómo se revierte.</li>
+    </ul>
+    <p class="small muted">Lo que no entra, porque es de la ruta de IA: llamar APIs, construir RAG, agentes o MCP (APIs N1 y N2), e inventario, política institucional y transparencia (Gobernanza N1). Usar IA como asistente del arquitecto queda como uso opcional y declarado, sin práctica.</p>
+  </div>
+</section>
+
+<section id="wayfinder">
+  <div class="sec-head">
+    <span class="eyebrow">Wayfinder</span>
+    <h2>¿Qué hace atractivo un curso para el gremio?</h2>
+    <p>Todo sale de fuentes públicas. No se usó nada del estudio «Juicio profesional con IA», y las personas tipo del informe son ficticias.</p>
+  </div>
+  <p class="thesis">El tema «arquitectura» ya lo venden Cenfotec y el TEC. El hueco es otro: decidir bajo restricciones costarricenses, de noche, a precio de colegiado y con un expediente que la persona usa el lunes en su puesto.</p>
+
+  <div class="box">
+    <h3>Quién está en el gremio (estimación, no está publicado)</h3>
+    <p class="small muted">La colegiatura en informática no es obligatoria por ley; se colegia más quien tiene un incentivo de puesto, concurso o dedicación exclusiva. Por eso el sector público estaría sobrerrepresentado frente al mercado laboral, donde el 80,3 % trabaja en el sector privado. Puntos medios de los rangos estimados sobre 8.000 personas.</p>
+    <div class="segbar" role="img" aria-label="Reparto estimado: sector público 50 %, financiero regulado 10 %, zona franca 12,5 %, empresas TIC y PyME 12,5 %, independientes 6,5 %, academia 6,5 %, otros 4 %">
+      <i style="width:50%;background:var(--seg1)"></i><i style="width:10%;background:var(--seg2)"></i><i style="width:12.5%;background:var(--seg3)"></i><i style="width:12.5%;background:var(--seg4)"></i><i style="width:6.5%;background:var(--seg5)"></i><i style="width:6.5%;background:var(--seg6)"></i><i style="width:2%;background:var(--seg7)"></i>
+    </div>
+    <div class="seglegend">
+      <span><i style="background:var(--seg1)"></i>Sector público<b>45–55 %</b></span>
+      <span><i style="background:var(--seg2)"></i>Financiero privado regulado<b>8–12 %</b></span>
+      <span><i style="background:var(--seg3)"></i>Zona franca y multinacionales<b>10–15 %</b></span>
+      <span><i style="background:var(--seg4)"></i>Empresas TIC locales y PyME<b>10–15 %</b></span>
+      <span><i style="background:var(--seg5)"></i>Independientes y peritos<b>5–8 %</b></span>
+      <span><i style="background:var(--seg6)"></i>Academia<b>5–8 %</b></span>
+      <span><i style="background:var(--seg7)"></i>Otros<b>3–5 %</b></span>
+    </div>
+    <p class="small"><b>Público alcanzable para arquitectura:</b> quien decide o influye en el diseño y tiene tres años o más de experiencia. Entre 1.600 y 2.560 personas.</p>
+  </div>
+
+  <h3>¿Por qué llevarían este curso?</h3>
+  <div class="tbl-wrap"><table class="wide">
+    <thead><tr><th>Segmento</th><th>Por qué lo llevaría</th><th>Qué se lleva el lunes siguiente</th></tr></thead>
+    <tbody>
+      <tr><th><span class="tag pub">Público</span></th><td>Le piden decidir entre modernizar, reemplazar o contratar, y justificarlo ante jefatura, auditoría y Contraloría, con el CNTD 2026 ya obligatorio.</td><td>Un expediente con restricciones normativas, escenarios medibles y un plan por etapas con criterios de reversa.</td></tr>
+      <tr><th><span class="tag priv">Financiero regulado</span></th><td>El CONASSIF 5-24 pone la arquitectura y la nube dentro de lo que revisa la auditoría externa de TI.</td><td>ADR y ficha de integración que sirven de evidencia de diseño.</td></tr>
+      <tr><th><span class="tag priv">Zona franca y TIC</span></th><td>El salto a líder técnico o arquitecto se gana defendiendo decisiones y costos, no escribiendo más código.</td><td>Escenarios de calidad, el costo de cada «nueve» de disponibilidad y un resumen ejecutivo de una página.</td></tr>
+      <tr><th><span class="tag part">Independientes</span></th><td>Necesitan un método repetible para informes y peritajes.</td><td>El juego completo de plantillas.</td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="cols2">
+    <div class="box">
+      <h3>Qué los motivaría</h3>
+      <ol>
+        <li><b>Utilidad inmediata:</b> un producto por sesión y un expediente adaptable a un sistema propio.</li>
+        <li><b>Riesgo profesional visible:</b> los casos documentados de la CCSS y de Hacienda llegaron a la Contraloría, la Defensoría y la prensa.</li>
+        <li><b>Carrera:</b> de desarrollador a arquitecto o líder técnico; mérito para concursos.</li>
+        <li><b>Precio y horario:</b> ₡13.260 por 20 horas, de noche; la competencia cuesta entre 8 y 10 veces más por hora y parte se dicta de día.</li>
+        <li><b>Certificado completo:</b> modalidad, horas, nota y fechas, que es lo que revisa Recursos Humanos.</li>
+        <li><b>Red:</b> negociar una integración con colegas del otro sector en la sesión 4.</li>
+      </ol>
+    </div>
+    <div class="finding">
+      <h3>No prometa puntos de carrera profesional</h3>
+      <p>Para el Servicio Civil, «aprovechamiento» exige <b>30 horas o más</b> con nota de 80 y 90 % de asistencia. Un curso de 20 horas cuenta como <b>participación</b>: un punto por cada 80 horas. Si paga la institución no hay puntos, y quien tiene salario global no los cobra.</p>
+      <p><b>La salida:</b> vender Arquitectura 1 + Aceleración (o + Arquitectura 2) como <b>programa de 40 horas con certificado global</b>, que el artículo 23 de la norma permite reconocer. Falta que el CPIC lo emita.</p>
+      <p class="small">Texto para la ficha: «Para el Régimen de Servicio Civil, una actividad de 20 horas se reconoce como participación. Consulte a su oficina de Recursos Humanos».</p>
+    </div>
+  </div>
+
+  <h3>Competencia y precio</h3>
+  <div class="tbl-wrap"><table class="wide">
+    <thead><tr><th>Institución</th><th>Curso</th><th>Horas</th><th>Horario</th><th>Precio</th><th>Por hora</th></tr></thead>
+    <tbody>
+      <tr><td>Cenfotec</td><td>Arquitectura de Software Moderno</td><td class="num">32</td><td>Miércoles de día</td><td class="num">US$400</td><td class="num">₡5.563</td></tr>
+      <tr><td>Cenfotec</td><td>Patrones y Decisiones de Arquitectura</td><td class="num">16</td><td>Jueves de día</td><td class="num">US$250</td><td class="num">₡6.953</td></tr>
+      <tr><td>TEC</td><td>Arquitectura de software para usuario de negocio</td><td class="num">27</td><td>Lunes 5:30 p. m.</td><td class="num">US$380</td><td class="num">₡6.263</td></tr>
+      <tr><td>ISACA CR</td><td>Gobierno, auditoría y nube</td><td class="num">16–20</td><td>Mañanas</td><td>Varía</td><td>—</td></tr>
+      <tr><td><b>CPIC</b></td><td><b>Arquitectura 1 (propuesta)</b></td><td class="num">20</td><td>6:30 a 9:30 p. m.</td><td class="num">₡13.260 / ₡50.000 / ₡67.000</td><td class="num">₡663 colegiado</td></tr>
+    </tbody>
+  </table></div>
+  <p class="small muted">Tipo de cambio ₡445. Precios sin IVA. Las tarifas del CPIC son las publicadas para 20 horas (colegiados / ISACA y estudiantes / público general). UCR, UNA, Fidélitas y ULACIT: no se halló curso libre de arquitectura el 02-12-2026, lo que no prueba que no exista.</p>
+</section>
+
+<section id="matricula">
+  <div class="sec-head">
+    <span class="eyebrow">Meta de apertura</span>
+    <h2>Cómo llegar a 20 matrículas</h2>
+    <p>Todos los porcentajes son estimaciones propias, sin datos del Colegio. Referencia real: Microservicios 1 tuvo 32 matrículas, el 0,40 % de 8.000; para abrir hace falta el 0,25 %.</p>
+  </div>
+  <div class="box">
+    <div class="scen" role="group" aria-label="Escenario">
+      <button type="button" id="sc-cons" data-s="cons" aria-pressed="false">Conservador</button>
+      <button type="button" id="sc-base" data-s="base" aria-pressed="true">Base</button>
+      <button type="button" id="sc-opt" data-s="opt" aria-pressed="false">Optimista</button>
+    </div>
+    <div class="funnel" id="funnel"></div>
+    <div class="total">
+      <div class="totline"><span class="big" id="tot">29</span><span class="muted" id="totlbl">matrículas estimadas</span></div>
+      <div class="meter" aria-hidden="true"><div class="m" id="meter"></div><div class="th" style="left:calc(20 / 70 * 100%)"></div><span class="thl" style="left:calc(20 / 70 * 100%)">20 para abrir</span></div>
+    </div>
+    <p class="small muted">Las barras del embudo usan escala de raíz cuadrada para que los pasos pequeños se vean; las cifras son las exactas.</p>
+    <p class="small"><b>Lectura:</b> solo con el canal frío (boletín, redes), el escenario base da 18 y el curso no abre. La diferencia la hacen los exalumnos y los cupos pagados por instituciones o empresas. Con 6.000 activos en lugar de 8.000, el base baja de 29 a 24.</p>
+  </div>
+
+  <div class="cols2">
+    <div class="box">
+      <h3>Tácticas que más pesan</h3>
+      <ul>
+        <li><b>Exalumnos:</b> el CPIC envía el aviso a quienes llevaron Microservicios I a IV, Blindaje, SQL Server y Power BI. Lo envía el Colegio, por el consentimiento de datos.</li>
+        <li><b>Cupos institucionales e in house:</b> bancos, cooperativas, aseguradoras, municipalidades grandes y ministerios con modernización en curso. Un cliente llena media cohorte.</li>
+        <li><b>Que el empleador pague:</b> una carta de una página para la jefatura, con entregable, horas y costo.</li>
+        <li><b>Expediente de ejemplo publicado:</b> la gente ve lo que va a producir.</li>
+        <li><b>Venga con un colega</b> del mismo equipo, y alianza con ISACA CR y CAMTIC.</li>
+        <li><b>Horario:</b> martes o miércoles; evitar Semana Santa (22 al 26 de marzo de 2027), julio y diciembre.</li>
+      </ul>
+    </div>
+    <div class="box">
+      <h3>Experimento barato: conversatorio gratuito de 60 minutos</h3>
+      <p class="small">«¿Arranque único o por etapas? Lo que dos megaproyectos públicos enseñan sobre decisiones de arquitectura». 25 minutos de casos documentados, 15 de una decisión que el público vota, 10 de preguntas y 10 para presentar el curso.</p>
+      <div class="tbl-wrap"><table>
+        <thead><tr><th>Resultado</th><th>Acción</th></tr></thead>
+        <tbody>
+          <tr><td>45 o más «sí matricularía» y 50 o más en la lista</td><td><span class="pill ok">Abrir matrícula</span></td></tr>
+          <tr><td>Entre 25 y 44 «sí»</td><td><span class="pill wait">Solo con 8 cupos institucionales</span></td></tr>
+          <tr><td>Menos de 25 «sí»</td><td><span class="pill no">Solo in house</span></td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  </div>
+  <h3>Regla de «abrir / no abrir»</h3>
+  <div class="rule">
+    <div><span class="d">Día −21</span><p><b>Abrir matrícula</b> si la lista tiene 50 personas, o 35 más un compromiso institucional de 8 cupos. Con menos de 35: segundo conversatorio o in house.</p></div>
+    <div><span class="d">Día −7</span><p><b>El curso abre</b> con 20 o más matrículas pagadas. Entre 15 y 19 con cupos institucionales en trámite: decide Educación Continua. Menos de 15: se pospone un ciclo.</p></div>
+    <div><span class="d">Dos intentos fallidos</span><p>El curso queda solo como oferta in house.</p></div>
+  </div>
+</section>
+
+<section id="arq1">
+  <div class="sec-head">
+    <span class="eyebrow">Curso 1 de la línea · alcance final</span>
+    <h2>Arquitectura de Software 1</h2>
+  </div>
+  <article class="course">
+    <div class="course-head">
+      <h3>Decidir, documentar y defender</h3>
+      <p class="muted">Casos y restricciones de instituciones públicas y empresas privadas de Costa Rica</p>
+      <div class="pills"><span class="pill info">20 h · 6 × 3 h + 2 h asincrónicas</span><span class="pill info">Agnóstico · sin código ni instalaciones</span><span class="pill info">Hilo: sistemas con IA</span><span class="pill wait">Abril y mayo de 2027, si pasa la regla</span></div>
+    </div>
+    <dl class="facts">
+      <div><dt>Para quién</dt><dd>Desarrolladores con experiencia, líderes técnicos, analistas sénior, diseñadores de bases de datos, jefaturas de desarrollo y arquitectos en funciones: quien propone o defiende decisiones técnicas ante una jefatura, una auditoría o una contratación.</dd></div>
+      <div><dt>Para quién no</dt><dd>Quien busca programar microservicios (Microservicios I a IV), preparar una certificación de nube o empieza su carrera.</dd></div>
+      <div><dt>Prerrequisito</dt><dd>Tres años o más construyendo o manteniendo software en equipo, en cualquier lenguaje. Leer diagramas de cajas y flechas y SQL básico. No exige Git.</dd></div>
+      <div><dt>Requisitos técnicos</dt><dd>Navegador, micrófono, conexión estable, diagrams.net con la plantilla, editor de Markdown y hoja de cálculo. Correo personal. Prueba de 10 minutos 72 h antes.</dd></div>
+      <div><dt>Plataforma</dt><dd>Agnóstico. Diagramas, plantillas y casos con tecnologías variadas (Web Forms, Java, Oracle, COBOL, nube). Las decisiones se escriben sin marcas, como pide la neutralidad del CNTD.</dd></div>
+      <div><dt>Credencial afín</dt><dd>iSAQB CPSA-F, afinidad parcial. No está acreditado ni prepara para el examen.</dd></div>
+    </dl>
+    <div class="box" style="background:var(--bg)">
+      <h4>Cinco objetivos</h4>
+      <ol>
+        <li>Representar el contexto de un sistema e identificar interesados y restricciones técnicas, organizacionales y normativas.</li>
+        <li>Redactar y priorizar escenarios medibles de atributos de calidad, incluidos los de un componente de IA, con presupuesto de disponibilidad y costo.</li>
+        <li>Elegir un estilo arquitectónico y decidir dónde vive y cómo se usa un componente de IA, justificando ambas decisiones en ADR con opciones y consecuencias.</li>
+        <li>Diseñar la integración con sistemas de otra organización cuidando identidad, datos personales y acoplamiento.</li>
+        <li>Plantear un plan de modernización por etapas con criterios de avance y de reversa, y defenderlo ante pares con un registro de riesgos.</li>
+      </ol>
+    </div>
+
+    <h4>Temario de seis sesiones · 17 conceptos (2,8 por sesión) · 2 herramientas nuevas · hilo de IA en cinco sesiones</h4>
+    <p class="small muted">El hilo de IA no suma conceptos nuevos: aplica los conceptos de cada sesión al componente de IA del caso. Suma unos 15 minutos por sesión, tomados del margen.</p>
+    <div class="sessions">
+      <div class="sess"><span class="k">S1</span><h4>Qué decide un arquitecto: contexto, interesados y restricciones</h4><ul><li>Arquitectura como decisiones caras de revertir</li><li>Interesados y preocupaciones</li><li>Restricciones frente a requisitos</li></ul><span class="tool">Nueva: diagrams.net con plantilla C4</span><p class="ia"><b>Hilo IA</b>El servicio de IA aparece como sistema externo en el contexto; restricción: qué datos pueden ir a un modelo (Ley 8968).</p><p class="prod"><em>Producto</em>Diagrama de contexto y ocho restricciones clasificadas, con su norma de origen</p><div class="hooks"><span class="p"><b>Público</b>CNTD 2026, capítulos 2 a 6</span><span class="v"><b>Privado</b>CONASSIF 5-24: arquitectura alineada al negocio</span></div></div>
+      <div class="sess"><span class="k">S2</span><h4>Atributos de calidad medibles y lo que cuestan</h4><ul><li>Escenario de calidad: estímulo, respuesta y medida</li><li>Priorización por valor y riesgo</li><li>Lo que cuesta cada «nueve»: 99,99 % ≈ 53 min de caída al año; 99,9 % ≈ 9 h</li></ul><span class="tool">Sin herramienta nueva</span><p class="ia"><b>Hilo IA</b>Dos de los seis escenarios son del componente de IA: latencia y costo por consulta, error aceptable y qué pasa si el modelo no responde.</p><p class="prod"><em>Producto</em>Seis escenarios priorizados y presupuesto de disponibilidad y costo</p><div class="hooks"><span class="p"><b>Público</b>El 99,99 % del capítulo 4 del CNTD; «funcionalidad y desempeño» del Decreto 45763</span><span class="v"><b>Privado</b>Costo de la nube y acuerdos de servicio con clientes</span></div></div>
+      <div class="sess"><span class="k">S3</span><h4>Estilos y decisiones: del monolito modular a los servicios, y el ADR</h4><ul><li>Estilos como respuesta a escenarios</li><li>Límites, acoplamiento y cohesión</li><li>El ADR</li></ul><span class="tool">Nueva: plantilla de ADR en Markdown</span><p class="ia"><b>Hilo IA</b>Matriz de 10 minutos: dónde vive el modelo (API externa, nube, local) y qué patrón conviene (reglas, instrucciones, RAG, agente). El ADR 002 de la Tarea 2 decide el componente de IA.</p><p class="prod"><em>Producto</em>ADR 001 (estilo base) con su diagrama de contenedores</p><div class="hooks"><span class="p"><b>Público</b>Neutralidad tecnológica: la decisión se escribe sin marcas</span><span class="v"><b>Privado</b>Tamaño del equipo y velocidad de entrega</span></div></div>
+      <div class="sess"><span class="k">S4</span><h4>Integración e interoperabilidad: el sistema no vive solo</h4><ul><li>Estilos de integración y su efecto en disponibilidad y acoplamiento</li><li>Contrato de integración y versionado</li><li>Identidad, confianza y mínimo dato entre organizaciones</li></ul><span class="tool">Sin herramienta nueva</span><p class="ia"><b>Hilo IA</b>El proveedor de IA como integración más: mínimo dato, contrato, salida de proveedor y qué pasa si cambia el modelo.</p><p class="prod"><em>Producto</em>Ficha de integración acordada entre un equipo del carril público y uno del privado</p><div class="hooks"><span class="p"><b>Público</b>CNTD capítulos 2 y 5; firma digital (Ley 8454)</span><span class="v"><b>Privado</b>Ley 8968 y proyecto 25.826 (cifrado, aviso en 72 h); tercerización</span></div></div>
+      <div class="sess"><span class="k">S5</span><h4>Modernizar sin apagar: heredados y transición por etapas</h4><ul><li>Evaluar el heredado por valor, riesgo y soporte</li><li>Encapsular, estrangular por etapas o reemplazar</li><li>Plan de transición con convivencia de datos, avance y reversa</li></ul><span class="tool">Sin herramienta nueva · demo: leer un inventario de dependencias ya extraído</span><p class="prod"><em>Producto</em>Plan de modernización en tres etapas</p><div class="hooks"><span class="p"><b>Público</b>El plan por etapas condiciona cómo se contrata (Ley 9986)</span><span class="v"><b>Privado</b>Ventanas de cambio, doble operación y fechas de fin de soporte de la plataforma</span></div></div>
+      <div class="sess"><span class="k">S6</span><h4>Evaluar y defender la arquitectura</h4><ul><li>Evaluación ligera por escenarios: riesgos, puntos sensibles y compromisos</li><li>Comunicar la decisión a quien no es técnico</li></ul><span class="tool">Sin herramienta nueva · voz invitada de 10 min</span><p class="ia"><b>Hilo IA</b>Riesgos propios de la IA en el registro: sesgo, deriva del modelo, supervisión humana y cómo se revierte.</p><p class="prod"><em>Producto</em>Registro de cinco riesgos, resumen ejecutivo y borrador del expediente revisado por pares en salas</p><div class="hooks"><span class="p"><b>Público</b>Defender ante jefatura, auditoría interna y Contraloría</span><span class="v"><b>Privado</b>Comité de arquitectura y auditoría externa de TI</span></div></div>
+    </div>
+    <p class="small muted">Cada sesión tiene 10 minutos de panorama no evaluado que remite a donde se practica: Microservicios I a IV para construir estilos, Desarrollo N1 para refactorizar con agentes, APIs de IA N1 y N2 para construir RAG y agentes, Gobernanza N1 para el capítulo 7 del CNTD y la política de IA.</p>
+
+    <div class="cols2">
+      <div class="box" style="background:var(--bg)">
+        <h4>Caso integrador: «Caso Puente: Crédito Semilla» (ficticio)</h4>
+        <p class="small">El Instituto de Fomento Cantonal (IFOCAN), institución pública ficticia, coloca un crédito de fomento por medio de CoopeSendero R. L., cooperativa ficticia supervisada. La nueva convocatoria espera 40.000 solicitudes en 72 horas; el año anterior el sistema cayó el primer día.</p>
+        <ul class="small">
+          <li><span class="tag pub">Carril público</span>«SIFO», Web Forms de 2011 sobre SQL Server 2014, reglas en procedimientos almacenados y carga nocturna. Restricciones: CNTD, SICOP, Ley 8968, presupuesto anual.</li>
+          <li><span class="tag priv">Carril privado</span>Núcleo de crédito de 2014 en .NET Framework con SQL Server 2016 y un portal en la nube. Restricciones: CONASSIF 5-24, costo de nube, ventanas de cambio.</li>
+          <li><span class="tag cpic">Componente de IA</span>CoopeSendero quiere un servicio de IA que preclasifique las solicitudes. El IFOCAN exige supervisión humana y que los datos personales no salgan sin base legal.</li>
+          <li>En la S4, un equipo de cada carril negocia la integración. Los carriles se asignan como papeles, no por el sector real.</li>
+        </ul>
+      </div>
+      <div class="box" style="background:var(--bg)">
+        <h4>Evaluación · aprobación con 80</h4>
+        <div class="tbl-wrap" style="background:var(--surface)"><table>
+          <thead><tr><th>Instrumento</th><th>Peso</th><th>Fuera de clase</th></tr></thead>
+          <tbody>
+            <tr><td>Productos S1 a S5 (6 % c/u)</td><td class="num">30 %</td><td class="num">—</td></tr>
+            <tr><td>Tarea 1: escenarios y presupuesto de disponibilidad</td><td class="num">15 %</td><td class="num">1,5 h</td></tr>
+            <tr><td>Tarea 2: ADR 002, el componente de IA (dónde vive, patrón, datos y plan B)</td><td class="num">15 %</td><td class="num">1,5 h</td></tr>
+            <tr><td>Expediente de arquitectura (8 a 10 págs.)</td><td class="num">40 %</td><td class="num">3,5–4,25 h</td></tr>
+            <tr><td>Preparación y lecturas</td><td class="num">—</td><td class="num">1,75 h</td></tr>
+          </tbody>
+        </table></div>
+        <p class="small">Total fuera de clase: <b>8,25 a 9 horas</b>. Sin presentaciones orales: revisión entre pares en salas de 4 o 5 (45 min en lugar de 100). El expediente se ensambla con los productos de clase, lo que ataca el 29 % sin proyecto final de Microservicios 1.</p>
+      </div>
+    </div>
+
+    <div class="box" style="background:var(--bg)">
+      <h4>Presupuesto de minutos: 975 planificados + 105 de margen = 1.080</h4>
+      <div class="mins" id="mins"></div>
+      <div class="mlegend" id="mlegend"></div>
+      <p class="small"><b>El costo del hilo de IA:</b> 15 minutos en cinco sesiones (75 en total), tomados del margen. Cada sesión queda con 15 minutos de colchón en lugar de 30; la S5 conserva sus 30. La S3 es la más apretada: concepto, matriz de IA y ADR en clase. Si en la primera edición el margen no alcanza, la matriz de la S3 pasa a lectura previa.</p>
+    </div>
+
+    <div>
+      <h4 style="margin-bottom:10px">Sin traslape con la ruta de IA</h4>
+      <div class="tbl-wrap"><table class="wide">
+        <thead><tr><th>Módulo</th><th>Qué hace Arquitectura 1 ahí</th><th>Traslape</th></tr></thead>
+        <tbody>
+          <tr><th>Curso 0</th><td>Nada</td><td><span class="lvl none">Ninguno</span></td></tr>
+          <tr><th>Curso 1</th><td>Comparten el formato ADR (10 min de anatomía). El Curso 1 documenta con IA; aquí se evalúa la decisión. No se enseñan prompts.</td><td><span class="lvl low">Bajo</span></td></tr>
+          <tr><th>Desarrollo N1</th><td>Decide la estrategia de modernización del sistema; no toca código.</td><td><span class="lvl none">Ninguno</span></td></tr>
+          <tr><th>Desarrollo N2</th><td>Nada</td><td><span class="lvl none">Ninguno</span></td></tr>
+          <tr><th>APIs N1</th><td>Decide si un componente usa reglas, instrucciones o RAG, y dónde vive el modelo. Allá se llama la API y se construye el RAG.</td><td><span class="lvl low">Bajo</span></td></tr>
+          <tr><th>APIs N2</th><td>Decide cuándo un agente se justifica frente a un flujo fijo y qué supervisión lleva. Allá se construyen agentes y MCP. Comparten público: no programarlos en el mismo trimestre.</td><td><span class="lvl low">Bajo</span></td></tr>
+          <tr><th>Gobernanza N1</th><td>Usa los capítulos 2 a 6 del CNTD y la supervisión humana como restricción de diseño. El capítulo 7, el inventario y la política de IA quedan allá.</td><td><span class="lvl low">Bajo</span></td></tr>
+          <tr><th>Gobernanza N2</th><td>Ley 9986 y CONASSIF 5-24 solo como restricción, otros artículos; no se redacta cartel ni se audita.</td><td><span class="lvl low">Bajo</span></td></tr>
+          <tr><th>IA para datos</th><td>Nada.</td><td><span class="lvl none">Ninguno</span></td></tr>
+          <tr><th>Sus cursos de Microservicios</th><td>El traslape mayor es interno: Microservicios III ya enseña el estrangulador y SLO. Aquí se decide qué y cuándo; allá se construye.</td><td><span class="lvl low">Vigilar</span></td></tr>
+        </tbody>
+      </table></div>
+    </div>
+
+    <div class="proscons">
+      <div class="pc pro"><h4>Pros</h4><ul>
+        <li><span class="tag cpic">CPIC</span>Ocupa un hueco verificado: arquitectura con restricciones costarricenses, de noche y a precio de colegiado.</li>
+        <li><span class="tag cpic">CPIC</span>No depende de herramientas volátiles; la preparación se reutiliza entre ediciones.</li>
+        <li><span class="tag cpic">CPIC</span>Refuerza el valor de colegiarse mientras se discute el expediente 25.747, que haría voluntaria la colegiatura.</li>
+        <li><span class="tag part">Participante</span>Sale con un expediente aplicable y plantillas; sin código ni instalaciones, sirva en el lenguaje que sirva.</li>
+        <li><span class="tag part">Participante</span>Aprende a decidir sobre IA en un sistema real, la pregunta que hoy recibe cualquier líder técnico, sin tener que llevar la ruta de IA.</li>
+        <li><span class="tag pub">Público</span>Traduce CNTD 2026, Ley 9986 y Decreto 45763 a decisiones y escenarios medibles.</li>
+        <li><span class="tag priv">Privado</span>Evidencia de diseño para la auditoría externa de TI; costo de la disponibilidad.</li>
+      </ul></div>
+      <div class="pc con"><h4>Contras</h4><ul>
+        <li><span class="tag cpic">CPIC</span>Cenfotec y el TEC ya usan la palabra «arquitectura»; el mensaje debe dejar claro el enfoque.</li>
+        <li><span class="tag cpic">CPIC</span>Hay que construir el caso, las plantillas y un expediente de ejemplo antes de la primera edición.</li>
+        <li><span class="tag cpic">CPIC</span>Sensible a cambios normativos y a casos públicos delicados: revisión antes de cada edición, sin atribuir culpas.</li>
+        <li><span class="tag part">Participante</span>Sin código, parte del público técnico puede verlo teórico; escribir y argumentar cuesta más.</li>
+        <li><span class="tag cpic">CPIC</span>El hilo de IA deja 15 minutos de colchón por sesión, la mitad que antes, y envejece rápido: se revisa antes de cada edición.</li>
+        <li><span class="tag pub">Público</span>20 horas no cuentan como aprovechamiento para el Servicio Civil.</li>
+        <li><span class="tag priv">Privado</span>Cerca de la mitad de los ejemplos normativos es del Estado.</li>
+      </ul></div>
+    </div>
+
+    <div class="scores">
+      <div class="score"><span class="n">3</span><b>Dificultad</b><span class="pips"><i class="f"></i><i class="f"></i><i class="f"></i><i></i><i></i></span><p>No se programa ni se instala, pero pide experiencia, abstracción y escritura argumentada.</p></div>
+      <div class="score"><span class="n">4</span><b>Urgencia</b><span class="pips"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i></i></span><p>CCSS y Hacienda en 2025 y 2026, CNTD obligatorio, CONASSIF 5-24 y fin de soporte de .NET 8. No llega a 5: ninguna norma obliga a capacitar en arquitectura.</p></div>
+      <div class="score"><span class="n">₡</span><b>Precio</b><span class="mono small">13.260 · 50.000 · 67.000</span><p>Tarifa vigente del CPIC para 20 h. In house: ₡900.000 a ₡1.200.000 por grupo (estimación, por validar).</p></div>
+    </div>
+  </article>
+</section>
+
+<section id="acel">
+  <div class="sec-head">
+    <span class="eyebrow">Curso 2 de la línea · ficha abreviada</span>
+    <h2>Aceleración del desarrollo con IA para equipos</h2>
+    <p>Salida alterna de la ruta de IA: lo mejor de los módulos, destilado y aplicado a acelerar un sistema existente, en 20 horas, para quien no llevará los ocho módulos.</p>
+  </div>
+  <article class="course alt">
+    <div class="course-head">
+      <h3>Del pendiente al cambio revisado, sobre un sistema existente</h3>
+      <div class="pills"><span class="pill info">20 h · C# + Git</span><span class="pill info">Dificultad 3 · Urgencia 3</span><span class="pill wait">Tercer trimestre de 2027</span></div>
+    </div>
+    <div class="finding">
+      <h3>Tres candados para que no choque</h3>
+      <ol>
+        <li><b>El choque mayor es con el catálogo, no con la ruta.</b> El CPIC ya tiene «Aplicaciones con IA codex» (20 h, cuyo objetivo dice «acelerando los ciclos de desarrollo») y «Desarrollo de Software con IA: De la Especificación al Código», de otros instructores. Diferenciarlo en el nombre y coordinar con Educación Continua.</li>
+        <li><b>Debe alimentar la ruta, no vaciarla.</b> Quien apruebe con 80 entra a Desarrollo N2 con un módulo puente asincrónico de 2 horas (agente en la terminal y permisos).</li>
+        <li><b>Independencia del estudio propuesto a la Junta.</b> Prácticas de ingeniería con fuentes públicas; sin vocabulario, escalas ni resultados del estudio.</li>
+      </ol>
+    </div>
+
+    <div class="tbl-wrap"><table class="wide">
+      <thead><tr><th>Módulo de la ruta</th><th>Qué se destila</th><th>Dónde</th><th>Qué se deja fuera a propósito</th></tr></thead>
+      <tbody>
+        <tr><th>Curso 1</th><td>Qué dato puede ir a qué herramienta; ciclo planificar, implementar, verificar</td><td class="num">S1</td><td>Anatomía del prompt, JSON con esquema, documentación con trazabilidad, inyección</td></tr>
+        <tr><th>Desarrollo N1</th><td><b>El núcleo:</b> AGENTS.md mínimo, pruebas primero sobre heredado, refactorización protegida, revisión con criterios</td><td class="num">S2–S4</td><td>Agente en terminal, reglas y permisos por carpeta, la profundidad</td></tr>
+        <tr><th>Desarrollo N2</th><td>Lista de verificación del PR; línea base con dos indicadores (tiempo de ciclo y retrabajo)</td><td class="num">S5–S6</td><td>CI, análisis estático, secretos, skills, hooks, DORA completo</td></tr>
+        <tr><th>APIs N1</th><td>Solo panorama: cuándo conviene una API en vez del asistente</td><td class="num">S4</td><td>Todo lo práctico</td></tr>
+        <tr><th>APIs N2</th><td>Solo panorama: qué es MCP y por qué exige mínimo privilegio</td><td class="num">S6</td><td>Todo lo práctico</td></tr>
+        <tr><th>Gobernanza N1</th><td>Acuerdo de equipo de una página con cinco reglas</td><td class="num">S5</td><td>CNTD cap. 7, inventario, SEVRI, política institucional</td></tr>
+        <tr><th>Gobernanza N2</th><td>Nada</td><td class="num">—</td><td>Todo</td></tr>
+        <tr><th>IA para datos</th><td>Revisar SQL heredado con el esquema como contexto; corregir SQL dinámico</td><td class="num">S4</td><td>Datos sintéticos, notebooks, Power BI</td></tr>
+      </tbody>
+    </table></div>
+
+    <div class="sessions">
+      <div class="sess"><span class="k">S1</span><h4>Reglas del juego y línea base</h4><span class="tool">Nueva: asistente en el IDE (pregunta o edición)</span><p class="prod"><em>Producto</em>Evidencia de privacidad y dos tareas cronometradas, con y sin asistente</p></div>
+      <div class="sess"><span class="k">S2</span><h4>Contexto del proyecto</h4><span class="tool">Sin herramienta nueva</span><p class="prod"><em>Producto</em>AGENTS.md del repositorio y una tarea con criterios de aceptación</p></div>
+      <div class="sess"><span class="k">S3</span><h4>Pruebas primero sobre código heredado</h4><span class="tool">Nueva: modo agente del IDE, con tope</span><p class="prod"><em>Producto</em>Cinco pruebas de caracterización en verde y una refactorización registrada</p></div>
+      <div class="sess"><span class="k">S4</span><h4>Revisar antes de aceptar: código y SQL</h4><span class="tool">Sin herramienta nueva</span><p class="prod"><em>Producto</em>Registro de revisión con un procedimiento almacenado corregido</p></div>
+      <div class="sess"><span class="k">S5</span><h4>Del cambio individual al equipo</h4><span class="tool">Nueva: plantilla de PR en GitHub</span><p class="prod"><em>Producto</em>PR pequeño y trazable más acuerdo de equipo de una página</p></div>
+      <div class="sess"><span class="k">S6</span><h4>¿Aceleró o no? Medir y decidir</h4><span class="tool">Sin herramienta nueva</span><p class="prod"><em>Producto</em>Informe antes y después (indicativo) y plan de adopción de 30 días</p></div>
+    </div>
+
+    <div class="cols2">
+      <div class="box" style="background:var(--bg)">
+        <h4>A quién va y a quién no</h4>
+        <p class="small"><b>Sí:</b> desarrolladores con dos años o más y líderes técnicos que ya usan un asistente y deben mostrar resultados este trimestre; parejas o tríos del mismo equipo; cohortes in house.</p>
+        <p class="small"><b>No:</b> quien piensa llevar la ruta completa (empiece por el Curso 1), quien no programa (Curso 0 o Gobernanza N1), quien ya aprobó Desarrollo N1 (repetiría cerca del 60 %).</p>
+        <p class="small"><b>Caso:</b> el módulo de solicitudes de Crédito Semilla de CoopeSendero, en C#, con SQL concatenado y un procedimiento T-SQL con SQL dinámico. Encargo: un tope por cantón y validar cédula física y DIMEX.</p>
+      </div>
+      <div class="box" style="background:var(--bg)">
+        <h4>Qué queda fuera, aunque sea «lo mejor»</h4>
+        <p class="small">Agentes en terminal, MCP, RAG, llamadas a APIs, CI, análisis estático, skills y hooks, modelos locales, comparación de herramientas, política institucional y CNTD capítulo 7. Aparecen solo como panorama de 10 minutos. <b>Regla de control: si un tema entra, otro sale.</b> Es el mismo riesgo que hundió la versión 2 del Curso 1.</p>
+        <p class="small">Carga: 17 conceptos, 3 herramientas nuevas, 900 minutos planificados y 180 de margen, de 8 a 9,5 horas fuera de clase.</p>
+      </div>
+    </div>
+  </article>
+</section>
+
+<section id="mapa">
+  <div class="sec-head">
+    <span class="eyebrow">Cómo encaja todo</span>
+    <h2>Mapa de la línea y su relación con la ruta de IA</h2>
+    <p>Arquitectura 1 y Aceleración comparten el universo del Caso Puente y suman 40 horas: el primer programa con certificado global posible, si el CPIC lo emite.</p>
+  </div>
+  <div class="map">
+    <svg viewBox="0 0 900 380" role="img" aria-label="Línea de arquitectura: Arquitectura 1 lleva a Arquitectura 2 y a especializaciones por demanda. Arquitectura 1 más Aceleración con IA forman un programa de 40 horas. En la ruta de IA, la vía completa es Curso 1, Desarrollo N1, Desarrollo N2; la salida alterna es Aceleración con IA, un puente de 2 horas y Desarrollo N2.">
+      <defs>
+        <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z"/></marker>
+        <marker id="ara" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z"/></marker>
+      </defs>
+      <text class="l" x="20" y="24">LÍNEA DE ARQUITECTURA</text>
+      <rect class="bx main" x="20" y="40" width="200" height="80" rx="8"/>
+      <text class="l" x="34" y="60">ABRIL–MAYO 2027</text>
+      <text x="34" y="80" font-weight="700">Arquitectura 1</text>
+      <text class="h" x="34" y="100">decidir, documentar, defender</text>
+      <path class="ed" d="M220,80 L298,80"/>
+      <rect class="bx dim" x="300" y="40" width="200" height="80" rx="8"/>
+      <text class="l" x="314" y="60">SI QUEDAN 25 APROBADOS</text>
+      <text x="314" y="80" font-weight="700">Arquitectura 2</text>
+      <text class="h" x="314" y="100">modernizar y evolucionar</text>
+      <path class="ed" d="M500,80 L578,80"/>
+      <rect class="bx dim" x="580" y="30" width="300" height="100" rx="8"/>
+      <text class="l" x="594" y="50">ESPECIALIZACIONES · POR DEMANDA</text>
+      <text x="594" y="72">Nube bajo reglas del Estado</text>
+      <text x="594" y="92">Integración entre instituciones</text>
+      <text x="594" y="112">Arquitectura para jefaturas (in house)</text>
+
+      <rect class="bx alt" x="20" y="160" width="200" height="80" rx="8"/>
+      <text class="l" x="34" y="180">TERCER TRIMESTRE 2027</text>
+      <text x="34" y="200" font-weight="700">Aceleración con IA</text>
+      <text class="h" x="34" y="220">salida alterna de la ruta</text>
+      <path class="ed alt" d="M120,122 L120,158"/>
+      <text class="h" x="130" y="145">+ = programa de 40 h</text>
+
+      <text class="l" x="20" y="282">RUTA DE IA (8 MÓDULOS)</text>
+      <rect class="bx" x="300" y="296" width="170" height="60" rx="8"/>
+      <text x="314" y="322" font-weight="700">Curso 1</text>
+      <text class="h" x="314" y="340">vía completa</text>
+      <path class="ed" d="M470,326 L518,326"/>
+      <rect class="bx" x="520" y="296" width="150" height="60" rx="8"/>
+      <text x="534" y="322" font-weight="700">Desarrollo N1</text>
+      <path class="ed" d="M670,326 L718,326"/>
+      <rect class="bx" x="720" y="296" width="160" height="60" rx="8"/>
+      <text x="734" y="322" font-weight="700">Desarrollo N2</text>
+      <path class="ed alt" d="M220,200 C470,200 640,220 790,294"/>
+      <rect x="430" y="196" width="130" height="22" rx="11" fill="var(--amber-soft)" stroke="var(--amber)"/>
+      <text class="h" x="495" y="211" text-anchor="middle" style="fill:var(--amber)">puente de 2 h</text>
+    </svg>
+  </div>
+  <div class="box">
+    <h3>Arquitectura 2: modernizar y evolucionar (decidido)</h3>
+    <p class="small">Se diseña si Arquitectura 1 deja 25 o más personas aprobadas. Con Arquitectura 1 suma 40 horas, que el Servicio Civil reconoce como aprovechamiento si el CPIC emite el certificado global. Agnóstico y sin código, como el nivel 1.</p>
+    <ul class="small">
+      <li><b>Encontrar los cortes:</b> DDD estratégico (dominios, contextos delimitados y mapas de contexto) para decidir por dónde partir un sistema heredado.</li>
+      <li><b>Migrar con datos vivos:</b> estrategias de migración y de convivencia de datos, con criterios de avance y de reversa medibles.</li>
+      <li><b>Contratar por etapas:</b> cómo un plan de modernización se vuelve objeto de contratación por desempeño (Ley 9986 y Decreto 45763).</li>
+      <li><b>Evolucionar sin degradar:</b> cómo vigilar que la arquitectura no se erosione después de cada etapa.</li>
+    </ul>
+    <p class="small muted">Es el dolor más visible del sector público (los casos de la CCSS y de Hacienda) y el mejor candidato para in house. Vigilar el traslape con Microservicios III, que implementa el estrangulador; aquí se decide qué y cuándo.</p>
+  </div>
+</section>
+
+<section id="pendientes">
+  <div class="sec-head">
+    <span class="eyebrow">Para Educación Continua</span>
+    <h2>Pendientes por confirmar con el CPIC</h2>
+    <p>Los marcados en ámbar sólido son críticos: cambian el embudo, la regla de apertura o la propuesta de valor.</p>
+  </div>
+  <ul class="todo">
+    <li class="crit">Cifra de personas colegiadas activas y cuántas tienen correo vigente. La única pública es acumulada y de alrededor de 2020.</li>
+    <li class="crit">Cupo mínimo y máximo: los términos publicados dicen «cupo máximo de 20»; Microservicios 1 tuvo 32. ¿Segundo grupo?</li>
+    <li class="crit">Certificado global de programa de 40 horas con modalidad de aprovechamiento.</li>
+    <li class="crit">Nota mínima vigente y asistencia mínima (80 % del CPIC frente a 90 % de la DGSC).</li>
+    <li class="crit">Entrega del proyecto hasta siete días después de la sesión 6.</li>
+    <li class="crit">Campus: salas simultáneas, foro, formulario de lista de interés y grabaciones.</li>
+    <li>Matrícula y aprobación por curso en 2025 y 2026, para calibrar el embudo.</li>
+    <li>Tarifa de 2027 y tarifa institucional o in house.</li>
+    <li>Datos del certificado: modalidad, horas, nota, fechas, firma y sello.</li>
+    <li>Conversatorio gratuito y uso del boletín para la lista de interés.</li>
+    <li>Envío a exalumnos hecho por el Colegio, conforme al consentimiento dado.</li>
+    <li>Coordinación de temarios y calendario con «Aplicaciones con IA codex», «Desarrollo de Software con IA», «Claude Módulo I», «Introducción a DevOps», «Derecho Informático Módulo II» y Microservicios I a IV.</li>
+    <li>Procedimiento in house y si puede usarse un sistema de la institución como caso.</li>
+    <li>Mención de certificaciones (iSAQB, TOGAF, AWS, Microsoft) solo como afinidad.</li>
+    <li>Para Aceleración: herramienta de referencia, puente a Desarrollo N2 y descuento o cupo prioritario de continuidad.</li>
+    <li>Canal de aprobación de la propuesta, dado que usted coordina la Comisión de Gobierno y Gestión de TI, y nota de independencia respecto del estudio.</li>
+    <li>Estado de la ruta de IA en el catálogo: ninguno de sus módulos aparece en las 48 fichas visibles.</li>
+  </ul>
+</section>
+
+<section id="informe">
+  <div class="sec-head">
+    <span class="eyebrow">Fuente de todo lo anterior</span>
+    <h2>Informe completo del wayfinder</h2>
+    <p>Unas 1.000 líneas con las 79 fuentes, cada dato etiquetado como verificado, fuente secundaria, estimación o no verificado, la revisión adversaria y la nota de independencia respecto del estudio. Queda publicado junto a esta página.</p>
+  </div>
+  <div class="report">
+    <button type="button" class="btn" id="loadReport" aria-expanded="false" aria-controls="reportBody">Mostrar el informe completo</button>
+    <pre class="md" id="reportBody" hidden></pre>
+  </div>
+</section>
+
+<footer>
+  <p>Documento de trabajo del proponente. No es un documento oficial del Colegio ni se ha enviado a Educación Continua.</p>
+  <p>Independencia: no se usó, citó ni anticipó nada del estudio «Juicio profesional con IA». Las personas tipo del informe son ficticias.</p>
+  <p>Jairo Alberto Zúñiga Gómez © 2026.</p>
+</footer>
+</div>
+
+<script>
+(function(){
+  // Embudo
+  var F={
+    cons:{steps:[1600,400,48,14,6],adds:[4,0,0]},
+    base:{steps:[2160,756,113,40,18],adds:[6,4,1]},
+    opt:{steps:[2560,1152,230,92,46],adds:[9,10,3]}
+  };
+  var LBL=[['Perfil afín','decide o influye en diseño, 3 años o más'],['Ve el anuncio','boletín, redes, WhatsApp'],['Abre la ficha',''],['Se anota en la lista',''],['Matricula y paga','canal frío']];
+  var ADD=[['Exalumnos','lista caliente'],['Cupos institucionales','gestión directa'],['No colegiados','ISACA, estudiantes, público']];
+  var fn=document.getElementById('funnel'), tot=document.getElementById('tot'), meter=document.getElementById('meter');
+  function fmt(n){return n.toLocaleString('es-CR');}
+  function render(k){
+    var d=F[k], max=2560, html='';
+    d.steps.forEach(function(v,i){
+      var w=Math.max(.6,Math.sqrt(v/max)*100);
+      html+='<div class="frow"><span class="t">'+LBL[i][0]+(LBL[i][1]?'<small>'+LBL[i][1]+'</small>':'')+'</span><span class="tr"><span class="fl" style="width:'+w+'%"></span></span><span class="v">'+fmt(v)+'</span></div>';
+    });
+    d.adds.forEach(function(v,i){
+      var w=v?Math.max(.6,Math.sqrt(v/max)*100):0;
+      html+='<div class="frow add"><span class="t">+ '+ADD[i][0]+'<small>'+ADD[i][1]+'</small></span><span class="tr"><span class="fl" style="width:'+w+'%"></span></span><span class="v">+'+v+'</span></div>';
+    });
+    fn.innerHTML=html;
+    var t=d.steps[4]+d.adds.reduce(function(a,b){return a+b;},0);
+    tot.textContent=t;
+    meter.style.width=Math.min(100,t/70*100)+'%';
+    meter.style.background=t>=20?'var(--ok)':'var(--bad)';
+    document.getElementById('totlbl').textContent=t>=20?'matrículas estimadas: abre':'matrículas estimadas: no abre';
+    [].forEach.call(document.querySelectorAll('.scen button'),function(b){b.setAttribute('aria-pressed',b.getAttribute('data-s')===k?'true':'false');});
+  }
+  document.querySelector('.scen').addEventListener('click',function(e){var b=e.target.closest('button');if(b)render(b.getAttribute('data-s'));});
+  render('base');
+
+  // Minutos de Arquitectura 1
+  var CAT=[['Arranque','--seg5'],['Conceptos','--seg1'],['Demostración','--seg2'],['Práctica','--seg6'],['Pares','--seg3'],['Panorama','--seg4'],['Invitada','--seg7'],['Cierre','--muted'],['Hilo IA','--amber']];
+  var M=[[15,45,15,45,10,10,0,10,15],[5,40,15,55,15,10,0,10,15],[5,45,15,50,15,10,0,10,15],[5,40,10,60,15,10,0,10,15],[5,40,20,50,15,10,0,10,0],[5,30,10,25,45,10,10,15,15]];
+  var mh='';
+  M.forEach(function(r,i){
+    var s='', used=r.reduce(function(a,b){return a+b;},0), mg=180-used;
+    r.forEach(function(v,j){ if(v) s+='<i style="width:'+(v/180*100)+'%;background:var('+CAT[j][1]+')" title="'+CAT[j][0]+': '+v+' min"></i>'; });
+    s+='<i style="width:'+(mg/180*100)+'%;background:repeating-linear-gradient(45deg,var(--line),var(--line) 4px,transparent 4px,transparent 8px)" title="Margen: '+mg+' min"></i>';
+    mh+='<div class="mrow"><span class="k">S'+(i+1)+'</span><span class="bar" role="img" aria-label="Sesión '+(i+1)+': '+r.map(function(v,j){return v?CAT[j][0]+' '+v:null;}).filter(Boolean).join(', ')+', margen '+mg+' minutos">'+s+'</span><span class="v">'+mg+' mg</span></div>';
+  });
+  document.getElementById('mins').innerHTML=mh;
+  document.getElementById('mlegend').innerHTML=CAT.map(function(c){return '<span style="--c:var('+c[1]+')">'+c[0]+'</span>';}).join('')+'<span style="--c:var(--line)">Margen (columna derecha, en minutos)</span>';
+
+  // Informe completo
+  var btn=document.getElementById('loadReport'), body=document.getElementById('reportBody'), loaded=false;
+  btn.addEventListener('click',function(){
+    if(!body.hidden){body.hidden=true;btn.textContent='Mostrar el informe completo';btn.setAttribute('aria-expanded','false');return;}
+    body.hidden=false;btn.textContent='Ocultar el informe';btn.setAttribute('aria-expanded','true');
+    if(loaded) return;
+    body.textContent='Cargando el informe…';
+    fetch('wayfinder-arquitectura-cpic.md').then(function(r){if(!r.ok) throw new Error(r.status); return r.text();})
+      .then(function(t){body.textContent=t;loaded=true;})
+      .catch(function(){body.textContent='No se pudo cargar el informe. Recargue la página e intente de nuevo.';});
+  });
+
+  // Navegación activa
+  var links=[].slice.call(document.querySelectorAll('nav.tabs a'));
+  if('IntersectionObserver' in window){
+    var io=new IntersectionObserver(function(ents){ents.forEach(function(en){if(en.isIntersecting){links.forEach(function(l){l.classList.toggle('cur',l.getAttribute('href')==='#'+en.target.id);});}});},{rootMargin:'-40% 0px -55% 0px'});
+    document.querySelectorAll('section[id]').forEach(function(s){io.observe(s);});
+  }
+})();
+</script>
