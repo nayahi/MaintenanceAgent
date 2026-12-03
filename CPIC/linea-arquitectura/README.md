@@ -8,12 +8,17 @@ Propuesta a Educación Continua del CPIC (diciembre de 2026). No forma parte del
 | `Propuesta_Linea_Arquitectura_CPIC.docx` | La misma propuesta en Word, para editar |
 | `Correo_Educacion_Continua.md` | Texto del correo de envío |
 | `Correo_Educacion_Continua.docx` | El mismo correo en Word |
+| `Propuesta_Aceleracion_IA_CPIC.pdf` | Propuesta del curso «Aceleración del desarrollo con IA para equipos» (31 páginas) |
+| `Propuesta_Aceleracion_IA_CPIC.docx` | La misma propuesta en Word, para editar |
 | `apoyo/wayfinder-arquitectura-cpic.md` | Informe completo de investigación (wayfinder, fuentes, anexos) |
 | `apoyo/index.html` | Página de seguimiento de la línea (abre junto al informe) |
 | `apoyo/notas-investigacion.md` | Notas de investigación |
+| `apoyo/aceleracion-fable-con-notas-de-diseno.md` | Diseño de Aceleración con sus notas internas: cambios frente a la ficha abreviada, fuentes y revisión adversaria (no se envía al CPIC) |
 | `apoyo/arquitectura-2-fable-con-notas-de-diseno.md` | Diseño de Arquitectura 2 con sus notas internas: decisiones, puntos por confirmar, fuentes y revisión adversaria (no se envía al CPIC) |
 
 Versión editable en línea: https://claude.ai/artifact/WcDxDcTdFqhvFC5MhvBTD5
 Página de seguimiento publicada: https://claude.ai/artifact/7QPWCSu2EUWpBd7XbtExn7
+Propuesta de Aceleración, versión editable: https://claude.ai/artifact/7YTy7SbrdbX3NLaZvcKt1H
+Vivero de cursos (registro diario de ideas): https://claude.ai/artifact/4sY5ii9kcrMB8Kvsr3erGB
 
 Nota: el informe `apoyo/wayfinder-arquitectura-cpic.md` describe una versión anterior de Arquitectura 2 («de la decisión al código», con C#). La versión vigente es «Modernizar y evolucionar», agnóstica, en el anexo A de la propuesta.
