@@ -4,12 +4,13 @@ Propuesta a Educación Continua del CPIC (diciembre de 2026). No forma parte del
 
 | Archivo | Qué es |
 | --- | --- |
-| `Propuesta_Linea_Arquitectura_CPIC.pdf` | **Documento final para enviar** (34 páginas; incluye el anexo A con Arquitectura 2 completo) |
+| `Propuesta_Linea_Arquitectura_CPIC.pdf` | **Documento final para enviar** (41 páginas; incluye el anexo A con Arquitectura 2 completo) |
 | `Propuesta_Linea_Arquitectura_CPIC.docx` | La misma propuesta en Word, para editar |
 | `Correo_Educacion_Continua.md` | Texto del correo de envío |
 | `apoyo/wayfinder-arquitectura-cpic.md` | Informe completo de investigación (wayfinder, fuentes, anexos) |
 | `apoyo/index.html` | Página de seguimiento de la línea (abre junto al informe) |
 | `apoyo/notas-investigacion.md` | Notas de investigación |
+| `apoyo/arquitectura-2-fable-con-notas-de-diseno.md` | Diseño de Arquitectura 2 con sus notas internas: decisiones, puntos por confirmar, fuentes y revisión adversaria (no se envía al CPIC) |
 
 Versión editable en línea: https://claude.ai/artifact/WcDxDcTdFqhvFC5MhvBTD5
 Página de seguimiento publicada: https://claude.ai/artifact/7QPWCSu2EUWpBd7XbtExn7
