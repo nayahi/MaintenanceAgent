@@ -115,11 +115,11 @@ El curso continúa el «Caso Puente: Crédito Semilla» en una segunda fase. La 
 | --- | --- |
 | Situación | La convocatoria 2027 de Crédito Semilla se atendió sin caídas. Hoy hay 9.400 créditos activos con pagos mensuales. Los dos sistemas heredados siguen en operación |
 | Punto de partida | El curso entrega un expediente base de la fase 1 por carril: contexto, restricciones, escenarios, ADR 001 y 002 y plan en tres etapas. Nadie depende de su trabajo del nivel 1 |
-| Disparadores | El soporte del motor de base de datos de SIFO vence el 30 de junio de 2029. El contrato de mantenimiento del núcleo de crédito vence el 31 de marzo de 2029. Tres cooperativas más colocarán el crédito desde la convocatoria de 2029 |
-| Heredado del carril público | SIFO (2011) conserva las reglas de elegibilidad en procedimientos almacenados y la carga nocturna por lotes. La Junta Directiva del IFOCAN aprobó modernizarlo por etapas, sin arranque único |
+| Disparadores | El soporte del motor de base de datos de Semillero vence el 30 de junio de 2029. El contrato de mantenimiento del núcleo de crédito vence el 31 de marzo de 2029. Tres cooperativas más colocarán el crédito desde la convocatoria de 2029 |
+| Heredado del carril público | Semillero (2011) conserva las reglas de elegibilidad en procedimientos almacenados y la carga nocturna por lotes. La Junta Directiva del IFOCAN aprobó modernizarlo por etapas, sin arranque único |
 | Heredado del carril privado | CoopeSendero reemplazará el núcleo de crédito de 2014 y conservará el portal en la nube. Los créditos activos no pueden perder un solo día de cobro |
 | Componente de IA | La preclasificación de solicitudes opera desde 2027. La muestra semanal indica que el error subió de 3,8 % a 6,9 %; el umbral del escenario E6 es 5 %. El proveedor anunció que retirará la versión actual del modelo en 12 meses |
-| Papel de cada carril | Público: moderniza SIFO. Además fija y verifica las condiciones que cumple toda cooperativa, incluidas las del componente de IA. Privado: reemplaza el núcleo y opera el componente de IA |
+| Papel de cada carril | Público: moderniza Semillero. Además fija y verifica las condiciones que cumple toda cooperativa, incluidas las del componente de IA. Privado: reemplaza el núcleo y opera el componente de IA |
 | Cambios imprevistos de la S6 | Dos cambios se revelan en clase: uno del componente de IA y otro de norma o de plazo. Cada persona prueba su hoja de ruta contra los dos |
 | Cómo se trabaja | Cada persona elige un carril como rol, sin importar su sector real. Las plantillas son las mismas; cambia la hoja de restricciones. En la S4, un equipo del otro carril revisa las etapas en el papel de proveedor |
 | Variante in house | El caso se sustituye por un sistema de la institución, sin datos reales |
@@ -239,7 +239,7 @@ Esta muestra es el producto de la S3 que entregaría una participante del carril
 >
 > IFOCAN (institución ficticia). Equipo 3, carril público. Fecha simulada: 21 de marzo de 2028.
 >
-> Origen: SIFO. Destino: servicio nuevo de seguimiento. Se relaciona con el mapa de contextos (S2) y el ADR 003.
+> Origen: Semillero. Destino: servicio nuevo de seguimiento. Se relaciona con el mapa de contextos (S2) y el ADR 003.
 >
 > Escenario de integridad del expediente base: ningún pago perdido ni duplicado. Restricciones del carril: documentos firmados (Ley 8454) y datos personales (Ley 8968).
 
@@ -247,11 +247,11 @@ Esta muestra es el producto de la S3 que entregaría una participante del carril
 
 | Dato | Etapa 1: copia en un sentido (meses 1 a 3) | Etapa 2: operación en paralelo (meses 4 y 5) | Etapa 3: corte (mes 6) |
 | --- | --- | --- | --- |
-| Saldo y plan de pagos | SIFO. El servicio nuevo solo lee | SIFO manda. El nuevo calcula y se compara cada noche | Servicio nuevo |
-| Pagos recibidos | SIFO | SIFO manda. Los dos reciben la carga nocturna | Servicio nuevo |
-| Estado del crédito | SIFO | SIFO | Servicio nuevo |
-| Resoluciones firmadas digitalmente | SIFO. Se copian íntegras, sin convertir | SIFO. Se valida la firma de cada copia | Servicio nuevo. SIFO queda en solo lectura |
-| Datos personales del productor | SIFO. Pasa solo lo necesario | SIFO | Servicio nuevo |
+| Saldo y plan de pagos | Semillero. El servicio nuevo solo lee | Semillero manda. El nuevo calcula y se compara cada noche | Servicio nuevo |
+| Pagos recibidos | Semillero | Semillero manda. Los dos reciben la carga nocturna | Servicio nuevo |
+| Estado del crédito | Semillero | Semillero | Servicio nuevo |
+| Resoluciones firmadas digitalmente | Semillero. Se copian íntegras, sin convertir | Semillero. Se valida la firma de cada copia | Servicio nuevo. Semillero queda en solo lectura |
+| Datos personales del productor | Semillero. Pasa solo lo necesario | Semillero | Servicio nuevo |
 
 *2. Estrategia*
 
@@ -269,11 +269,11 @@ Por tandas, por cantón. La primera tanda son los tres cantones con menos crédi
 
 | Elemento | Definición |
 | --- | --- |
-| Punto de no retorno | Primer día del mes 6: el servicio nuevo registra pagos que SIFO ya no recibe |
+| Punto de no retorno | Primer día del mes 6: el servicio nuevo registra pagos que Semillero ya no recibe |
 | Condición para cruzarlo | 30 noches seguidas con C1 y C2 dentro del umbral y C3 en 100 % |
-| Reversa antes del punto | Se detiene la copia y SIFO sigue como fuente. Costo: una noche de carga |
+| Reversa antes del punto | Se detiene la copia y Semillero sigue como fuente. Costo: una noche de carga |
 | Reversa después del punto | Sin definir |
-| Fecha límite | El corte debe ocurrir antes del 30 de junio de 2029, cuando vence el soporte del motor de SIFO |
+| Fecha límite | El corte debe ocurrir antes del 30 de junio de 2029, cuando vence el soporte del motor de Semillero |
 
 *Uso de IA declarado:* se usó un asistente de IA para revisar la redacción de la tabla 1. Las decisiones son del equipo.
 
@@ -289,7 +289,7 @@ Por tandas, por cantón. La primera tanda son los tres cantones con menos crédi
 
 Tres indicaciones para la siguiente versión:
 
-1. Defina la reversa después del punto de no retorno. Indique quién la decide, en cuántas horas y cómo vuelven a SIFO los pagos registrados solo en el servicio nuevo.
+1. Defina la reversa después del punto de no retorno. Indique quién la decide, en cuántas horas y cómo vuelven a Semillero los pagos registrados solo en el servicio nuevo.
 2. Indique con qué datos se prueba cada tanda. Use datos sintéticos u ofuscados, no una copia de producción.
 3. Lleve la condición de las 30 noches a la hoja de etapas de la S4: será la puerta de decisión de la etapa 3.
 
@@ -419,7 +419,7 @@ Se buscaron las formas más probables de que el curso falle; la tabla dice cómo
 | Quien no llevó el nivel 1 llega sin el caso | Admisión equivalente o un año entre niveles | S0 con el expediente base y 15 minutos de arranque en la S1 | Bajo |
 | Cambian las normas antes de 2028 | Proyecto 25.826, reformas a la Ley 9986 y nueva versión del CNTD | Los ganchos citan artículos por tema. Revisión una semana antes de cada edición | Medio |
 | Un dato de fuente secundaria resulta inexacto | CCSS, ATENA, Decreto 45763 y artículos 33 y 104 | Marcados [S] en N.3. Cotejar en la fuente oficial antes de publicar | Medio hasta cotejar |
-| SIFO se confunde con un sistema real | El informe menciona un sistema real de la CCSS con sigla parecida | Aviso de verificación de nombres al pie del caso | Medio. Conviene valorar otro nombre |
+| El nombre del heredado se confundía con un sistema real | El informe menciona un sistema real de la CCSS con sigla parecida | Resuelto: el sistema se renombró «Semillero» en la propuesta | Cerrado |
 | La voz invitada no llega | Depende de una persona externa | Sus 10 minutos pasan al margen o a la lectura de un informe público | Bajo |
 | La prueba de cambio se vive como examen oral | Se hace frente a otras personas | Es escrita, en salas de 4 o 5 y sobre el expediente de otra persona | Bajo |
 | La Tarea 2 se junta con el borrador | Las dos caen entre la S4 y la S6 | El ADR 004 es una pieza del expediente. El borrador solo reúne productos ya hechos | Medio. Vigilar la entrega en la primera edición |

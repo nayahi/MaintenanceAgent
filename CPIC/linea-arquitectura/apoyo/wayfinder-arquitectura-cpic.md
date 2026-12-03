@@ -673,7 +673,7 @@ Es un caso **mixto con dos carriles**. Todo es ficticio; los problemas se inspir
 |---|---|
 | Situación | El Instituto de Fomento Cantonal (IFOCAN), institución pública ficticia, administra «Crédito Semilla», un crédito de fomento para pequeños productores que se coloca por medio de cooperativas. CoopeSendero R. L., cooperativa de ahorro y crédito ficticia y supervisada, recibe las solicitudes, valida identidad e ingresos, consulta la elegibilidad en el IFOCAN, formaliza con firma digital y desembolsa por transferencia. |
 | Disparador | Una nueva convocatoria espera 40.000 solicitudes en las primeras 72 horas. El año anterior, el sistema se cayó el primer día. |
-| Heredado del carril público | «SIFO»: aplicación web de 2011 en ASP.NET Web Forms sobre .NET Framework, con SQL Server 2014, reglas de negocio en procedimientos almacenados y una carga nocturna por lotes. |
+| Heredado del carril público | «Semillero»: aplicación web de 2011 en ASP.NET Web Forms sobre .NET Framework, con SQL Server 2014, reglas de negocio en procedimientos almacenados y una carga nocturna por lotes. |
 | Heredado del carril privado | Núcleo de crédito de 2014 en .NET Framework con SQL Server 2016, y un portal reciente en la nube. |
 | Sistemas externos (ficticios) | Registro de identidad, verificación de firma digital, pasarela de pagos interbancarios y comprobantes tributarios. |
 | Restricciones del carril público | CNTD 2026 (capítulos 2 a 6), marco de gestión de TI propio, contratación por SICOP con neutralidad y objeto definido por desempeño, Ley 8968, presupuesto anual y poco personal de planta. |
