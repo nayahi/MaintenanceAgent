@@ -17,6 +17,7 @@ Propuesta a Educación Continua del CPIC (diciembre de 2026). No forma parte del
 | `apoyo/exploracion-angulos-2026-12-03.md` | Primera exploración de ángulos de la industria costarricense: 41 ángulos, 12 ideas (V-006 a V-017 en el Vivero), fuentes y revisión adversaria |
 | `apoyo/exploracion-angulos-2026-12-03-b.md` | Segunda exploración, centrada en el ejercicio profesional: gobernanza de TI, cuántica y poscuántica, peritaje, IA para la gestión (V-019 a V-031) |
 | `apoyo/ideas-vivero-descripcion-y-temario.md` | Las 31 ideas del Vivero con descripción para decidir y temario resumido |
+| `apoyo/valor-de-carrera-ranking-2026-12-05.md` | Ranking de las 33 ideas por valor de carrera (salario y ascenso del colegiado), con reglas del sector público, certificaciones y ranking por perfil |
 | `apoyo/arquitectura-2-fable-con-notas-de-diseno.md` | Diseño de Arquitectura 2 con sus notas internas: decisiones, puntos por confirmar, fuentes y revisión adversaria (no se envía al CPIC) |
 
 Versión editable en línea: https://claude.ai/artifact/WcDxDcTdFqhvFC5MhvBTD5
