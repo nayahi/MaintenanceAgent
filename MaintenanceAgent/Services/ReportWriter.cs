@@ -10,7 +10,8 @@ public class ReportWriter
         Directory.CreateDirectory(_reportDir);
     }
 
-    public string WriteWeeklyReport(string scanOutput, string aiAdvice, string model, string? historicalInsights = null)
+    public string WriteWeeklyReport(string scanOutput, string aiAdvice, string model, string? historicalInsights = null,
+        string? diskSpaceWarning = null)
     {
         var timestamp  = DateTime.Now.ToString("yyyyMMdd_HHmmss");
         var reportPath = Path.Combine(_reportDir, $"WeeklyAIReport_{timestamp}.md");
@@ -29,6 +30,18 @@ public class ReportWriter
 
               """;
 
+        var warningSection = diskSpaceWarning is null
+            ? ""
+            : $"""
+              ## Disk Space Warning
+
+              {diskSpaceWarning}
+
+              ---
+
+
+              """;
+
         var content = $"""
             # Weekly Maintenance Report
             **Generated:** {DateTime.Now:dddd, MMMM dd yyyy HH:mm:ss}
@@ -36,7 +49,7 @@ public class ReportWriter
 
             ---
 
-            ## AI Recommendations
+            {warningSection}## AI Recommendations
 
             {aiAdvice}
             {insightsSection}

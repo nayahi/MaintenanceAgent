@@ -119,6 +119,8 @@ pwsh -ExecutionPolicy Bypass -File "C:\Users\nayah\Scripts\ScheduleMaintenanceTa
 
 This schedules the raw disk cleanup only. The C# MaintenanceAgent (AI summarization layer) is not itself scheduled — run it manually or wire up your own scheduled task pointing at `dotnet run` if you want the AI report generated automatically too. If you do, set `HF_API_KEY` as a **system-level** environment variable so it's visible to the SYSTEM account.
 
+The disk space warning (C: forecast to be full within 28 days, or less than 20 GB free) appears only in the Markdown report from the C# agent, so the scheduled PowerShell task alone never shows it.
+
 ## Usage
 
 ```powershell

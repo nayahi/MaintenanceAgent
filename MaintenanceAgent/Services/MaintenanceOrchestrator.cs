@@ -103,8 +103,10 @@ public sealed class MaintenanceOrchestrator
         Console.WriteLine(advice);
         Console.WriteLine("════════════════════════════════════════════════════════════════");
 
+        string? diskWarning = null;
         if (combinedSummary is { } summary)
         {
+            diskWarning = DiskSpaceWarning.Build(_history.LoadAll(), summary.Timestamp, summary.DriveFreeGBAfter);
             _history.AppendRun(new RunRecord(
                 summary.Timestamp, summary.CleanMode, usedModel,
                 summary.DriveFreeGBBefore, summary.DriveFreeGBAfter, summary.TotalReclaimableMB,
@@ -116,7 +118,7 @@ public sealed class MaintenanceOrchestrator
             _log("WARNING: scan script did not emit a RUN_SUMMARY_JSON line (older script version?) -- this run was not recorded to history.");
         }
 
-        var reportPath = _reportWriter.WriteWeeklyReport(combinedText, advice, usedModel, insights);
+        var reportPath = _reportWriter.WriteWeeklyReport(combinedText, advice, usedModel, insights, diskWarning);
         _log($"Report saved: {reportPath}");
 
         return 0;
