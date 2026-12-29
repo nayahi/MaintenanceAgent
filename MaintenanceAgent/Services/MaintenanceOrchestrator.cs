@@ -86,7 +86,10 @@ public sealed class MaintenanceOrchestrator
             advice = await _hfClient.GetMaintenanceAdviceAsync(combinedText, insights, toolExecutor: _tools.Execute, ct: ct);
             usedModel = _hfClient.LastUsedModel ?? "?";
         }
-        catch (HttpRequestException ex)
+        // HttpClient reports its own request timeout as a cancellation too; only the run's token
+        // tells that apart from a cancelled run, which must still stop.
+        catch (Exception ex) when (ex is HttpRequestException ||
+                                   (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
             // Bug found this session: previously this exception propagated out of the whole
             // pipeline before history/report ever got written, so a real cleanup run (files
