@@ -147,10 +147,12 @@ public sealed class App(Policy policy, PromptBook prompts, IAgent agent, IProces
         await _git.RunAsync("push", "origin", $"{result.Branch}:refs/heads/{result.Branch}");
         var pull = await github.OpenPullRequestAsync(result.Branch!, target, issue.Title, $"Closes #{issue.Number}\n\n{report}");
         await github.MergeAsync(pull, commit);
-        await _git.RunAsync("push", "origin", "--delete", result.Branch!);
         await github.CommentAsync(issue.Number, $"Built and merged in #{pull}.");
         await github.MoveAsync(issue.Number, GitHub.Building, GitHub.Done);
         await github.CloseAsync(issue.Number, completed: true);
+        // Last, because the work is merged by now: a server that keeps the branch must not turn success into failure.
+        try { await _git.RunAsync("push", "origin", "--delete", result.Branch!); }
+        catch (InvalidOperationException) { log($"[{item.Id}] merged, but the branch {result.Branch} could not be deleted."); }
     }
 
     public async Task<int> ObserveAsync(long runId)

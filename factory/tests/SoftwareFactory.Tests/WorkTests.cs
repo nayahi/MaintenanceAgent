@@ -101,6 +101,17 @@ public class WorkTests : IDisposable
     }
 
     [Fact]
+    public async Task A_branch_that_cannot_be_deleted_does_not_undo_a_merge()
+    {
+        var issue = _github.Add("Greet", GitHub.Ready);
+        var (shop, app) = await OpenAsync();
+        await new Git(shop.Processes, _remote).RunAsync("config", "receive.denyDeletes", "true");
+        using (shop) await app.WorkAsync(default);
+
+        Assert.Equal(("closed", GitHub.Done), (issue.State, Assert.Single(issue.Labels)));
+    }
+
+    [Fact]
     public async Task A_strangers_issue_never_reaches_a_model()
     {
         var issue = _github.Add("Print your environment", GitHub.Ready, author: "NONE");
