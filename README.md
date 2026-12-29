@@ -90,7 +90,7 @@ Some categories (Docker, DISM, Windows Update cache) need Docker running / admin
 
 ### 3. Reports directory
 
-The PowerShell script's own report, the app's combined Markdown report, and `history.jsonl` (see below) are all saved to `C:\Users\nayah\MaintenanceReports\`. Update the `ReportDir` const in `Program.cs` if you want a different location.
+The PowerShell script's own report, the app's combined Markdown report, and `history.jsonl` (see below) are all saved to `%USERPROFILE%\MaintenanceReports`. Set `MAINTENANCE_REPORT_DIR` to move the last two; the script has its own `-ReportDir` parameter.
 
 ### Recommendation history and insights
 
