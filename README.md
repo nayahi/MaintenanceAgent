@@ -98,6 +98,21 @@ Every run appends one line to `history.jsonl` in the reports directory: timestam
 
 This means categories that reliably free real space get reinforced over time, and categories the AI keeps suggesting that never actually get cleaned get called out. There's no separate config for this — it's automatic once `history.jsonl` has at least one prior run. Delete `history.jsonl` (or move it aside) to reset the learning.
 
+### Disk space warning
+
+The app's Markdown report gets a `## Disk Space Warning` section, above the AI recommendations, in either of these cases:
+
+- **C: is forecast to be full within 28 days.** The forecast is a straight line from the earliest run recorded 6 to 56 days ago to this run. The warning states the free space, the days left, and how much was lost over what period.
+- **Less than 20 GB is free now**, and the forecast above does not apply. This works even with no history.
+
+Otherwise the report has no such section. The warning still appears if the AI request fails. It is not printed to the console, and it starts no cleanup.
+
+Keep in mind:
+
+- The warning needs the scan script's `RUN_SUMMARY_JSON` line. Without it, the report has no warning.
+- Free space is measured by the scan script, before any plugin task runs, so it does not reflect what `--task` or `--deep-clean` freed in the same run.
+- A straight line between two runs is a rough guide: one large install can trigger the warning for weeks, and one large cleanup can hide a steady decline.
+
 ### AI tool calling (deeper analysis on demand)
 
 Beyond the fixed insights summary above, the model can call two read-only tools mid-conversation if it wants more detail than the summary gives it:
@@ -119,7 +134,7 @@ pwsh -ExecutionPolicy Bypass -File "C:\Users\nayah\Scripts\ScheduleMaintenanceTa
 
 This schedules the raw disk cleanup only. The C# MaintenanceAgent (AI summarization layer) is not itself scheduled — run it manually or wire up your own scheduled task pointing at `dotnet run` if you want the AI report generated automatically too. If you do, set `HF_API_KEY` as a **system-level** environment variable so it's visible to the SYSTEM account.
 
-The disk space warning (C: forecast to be full within 28 days, or less than 20 GB free) appears only in the Markdown report from the C# agent, so the scheduled PowerShell task alone never shows it.
+The scheduled PowerShell task alone never shows the [disk space warning](#disk-space-warning) and adds nothing to `history.jsonl`; both come from the C# agent.
 
 ## Usage
 
