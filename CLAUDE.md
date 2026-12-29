@@ -10,7 +10,7 @@ MaintenanceAgent is a small .NET 8 console app that orchestrates a weekly Window
 2. Sends the scan's text output to a Hugging Face chat-completions model for AI-generated maintenance advice.
 3. Writes a combined Markdown report (scan output + AI advice) to `C:\Users\nayah\MaintenanceReports\`.
 
-There is no test project, CI config, or build script beyond the standard `dotnet` CLI.
+The app's tests are in `tests/MaintenanceAgent.Tests`. `factory/` is a separate tool that builds changes to this app from a written intent; see `factory/README.md`. Its records of past changes are in `factory/ledger/`.
 
 ## Common commands
 
@@ -38,7 +38,14 @@ dotnet run --project MaintenanceAgent -- --task onedrive
 dotnet run --project MaintenanceAgent -- --deep-clean
 ```
 
-There is no test suite; there's nothing to run for `test`/`lint` beyond `dotnet build` catching compile errors. Plugin tasks are verified manually (see "Native plugin tasks" below) since they shell out to real external state (Docker, OneDrive) that isn't practical to mock.
+Tests (use the project paths: the `.slnx` needs a newer SDK than .NET 8):
+
+```powershell
+dotnet test tests/MaintenanceAgent.Tests/MaintenanceAgent.Tests.csproj
+dotnet test factory/tests/SoftwareFactory.Tests/SoftwareFactory.Tests.csproj
+```
+
+CI runs both on Linux and Windows. Tests must pass on both, must not need PowerShell, Docker or OneDrive, and must never run `--clean` or a plugin task. Plugin tasks are verified manually (see "Native plugin tasks" below) since they shell out to real external state (Docker, OneDrive) that isn't practical to mock.
 
 ## Configuration (environment variables)
 
@@ -90,10 +97,11 @@ The DISM component-store category's `Note` is dynamically replaced at scan time 
 
 A companion script, `ScheduleMaintenanceTask.ps1`, registers a weekly Windows Scheduled Task (Monday 09:00, SYSTEM account) that runs the scan script directly in clean mode — the C# agent is a separate, optional AI-summarization layer on top, not itself scheduled.
 
-## Notable hardcoded paths
+## Paths
 
-Several paths are hardcoded to this specific machine rather than being configurable (no appsettings.json/config layer exists):
-- `PowerShellRunner`'s default `pwshPath` and `scriptPath` constructor params
-- `Program.cs`'s `ReportDir` const
+There is no config file. Each path has a default under the user's profile and an environment variable that overrides it:
 
-When changing these, prefer updating the constructor defaults / const in place rather than introducing new config plumbing, since this is a single-machine personal utility, not a multi-environment service.
+- `MAINTENANCE_REPORT_DIR`: where reports and `history.jsonl` go (`Program.cs`)
+- `MAINTENANCE_SCRIPT_PATH`, `MAINTENANCE_PWSH_PATH`: the scan script and PowerShell 7 (`Services/PowerShellRunner.cs`)
+
+This is a personal tool for one machine, so prefer another variable over new configuration plumbing.

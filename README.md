@@ -2,6 +2,8 @@
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
 
+> Changes to this app can be built by its own [software factory](factory/README.md): write down what you want, get a tested and reviewed commit.
+
 A .NET 8 console app that orchestrates a weekly Windows maintenance routine:
 
 1. Runs a PowerShell 7 disk-cleanup scan script.
