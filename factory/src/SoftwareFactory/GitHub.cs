@@ -39,6 +39,10 @@ public sealed class GitHub(IProcessRunner processes, string repository, string d
 
     public Task CommentAsync(int issue, string text) => CallAsync("POST", $"issues/{issue}/comments", new { body = Cut(text) });
 
+    public async Task<bool> HasCommentAsync(int issue, string startsWith) =>
+        JsonDocument.Parse(await CallAsync("GET", $"issues/{issue}/comments?per_page=100")).RootElement.EnumerateArray()
+            .Any(c => (c.GetProperty("body").GetString() ?? "").StartsWith(startsWith, StringComparison.Ordinal));
+
     public Task CloseAsync(int issue, bool completed) =>
         CallAsync("PATCH", $"issues/{issue}", new { state = "closed", state_reason = completed ? "completed" : "not_planned" });
 
@@ -67,6 +71,9 @@ public sealed class GitHub(IProcessRunner processes, string repository, string d
     public async Task<(string Title, string Body)> DescribeFailureAsync(long runId)
     {
         var run = JsonDocument.Parse(await CallAsync("GET", $"actions/runs/{runId}")).RootElement;
+        // The report below becomes an instruction for the factory, so it may only quote runs of code that was already merged.
+        if (run.GetProperty("event").GetString() is not ("push" or "schedule" or "workflow_dispatch"))
+            throw new InvalidOperationException("Only runs on merged code are reported; a pull request's log is written by its author.");
         var jobs = JsonDocument.Parse(await CallAsync("GET", $"actions/runs/{runId}/jobs")).RootElement.GetProperty("jobs");
         var job = jobs.EnumerateArray().FirstOrDefault(j => j.GetProperty("conclusion").GetString() == "failure");
         var workflow = run.GetProperty("name").GetString();

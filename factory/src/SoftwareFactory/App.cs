@@ -23,7 +23,16 @@ public sealed class App(Policy policy, PromptBook prompts, IAgent agent, IProces
             ok &= found.Ok || exe == "gh";
         }
         log($"ok      policy  {policy.Roles.Count} roles, {policy.BuilderLadder.Count} builder rungs, {policy.Gates.Count} commands, ${policy.Limits.MaxRunUsd:0.00} per item");
-        return ok ? 0 : 1;
+        if (!ok) return 1;
+        // Installed is not the same as working: a missing sandbox or login only shows up when a model is called.
+        try
+        {
+            var reply = await agent.RunAsync(new AgentRequest("check", policy.Roles["build"], "Answer with ok = true.",
+                """{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"],"additionalProperties":false}""", root, 0.50m, TimeSpan.FromMinutes(3)), default);
+            log(string.Create(CultureInfo.InvariantCulture, $"ok      model   answered (${reply.CostUsd:0.00})"));
+            return 0;
+        }
+        catch (AgentException ex) { log($"failed  model   {ex.Message}"); return 1; }
     }
 
     public async Task<int> RunLocalAsync(IReadOnlyList<string> files, bool merge, CancellationToken ct)
@@ -70,10 +79,13 @@ public sealed class App(Policy policy, PromptBook prompts, IAgent agent, IProces
         var github = new GitHub(processes, name, root);
 
         // The workflow allows one session at a time, so anything still marked as building was abandoned.
+        // Once is bad luck. An item that ends two sessions would do it every day, so it is parked.
         foreach (var lost in await github.ListAsync(GitHub.Building))
         {
-            await github.CommentAsync(lost.Number, "The session that was building this ended early. Back in the queue.");
-            await github.MoveAsync(lost.Number, GitHub.Building, GitHub.Ready);
+            const string note = "The session that was building this ended early.";
+            var again = await github.HasCommentAsync(lost.Number, note);
+            await github.CommentAsync(lost.Number, again ? $"{note} It is the second time, so this is parked." : $"{note} Back in the queue.");
+            await github.MoveAsync(lost.Number, GitHub.Building, again ? GitHub.Parked : GitHub.Ready);
         }
 
         for (var done = 0; done < policy.Limits.MaxItemsPerSession; done++)
