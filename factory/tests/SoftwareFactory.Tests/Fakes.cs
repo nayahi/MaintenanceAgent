@@ -25,6 +25,7 @@ internal sealed class ScriptedAgent : IAgent
 internal sealed class FakeDotnet : IProcessRunner
 {
     private readonly ProcessRunner _real = new();
+    public FakeGitHub? GitHub { get; set; }
     public Func<string, bool> GatePasses { get; set; } = _ => true;
     public Func<string, IEnumerable<(string Test, bool Passed)>> Exam { get; set; } = _ => [("X.FactoryExamTests.H1_Works", true)];
 
@@ -32,6 +33,7 @@ internal sealed class FakeDotnet : IProcessRunner
         TimeSpan? timeout = null, bool scrubSecrets = true, CancellationToken ct = default)
     {
         var list = args.ToList();
+        if (exe == "gh" && GitHub is not null) return Task.FromResult(GitHub.Answer(list, stdin));
         if (exe != "dotnet") return _real.RunAsync(exe, list, cwd, stdin, timeout, scrubSecrets, ct);
         var at = list.IndexOf("--results-directory");
         if (at < 0) return Task.FromResult(new ProcessResult(GatePasses(cwd) ? 0 : 1, "gate output", ""));
