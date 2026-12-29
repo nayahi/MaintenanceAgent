@@ -7,8 +7,6 @@ namespace SoftwareFactory;
 public sealed class App(Policy policy, PromptBook prompts, IAgent agent, IProcessRunner processes, string root, Action<string> log, Jira? jira = null)
 {
     private const string FromMap = "<!-- factory: came out of a map -->";
-    private readonly string _ledgers = Path.Combine(root, "factory", "ledger");
-    private readonly string _parked = Path.Combine(root, ".factory", "unfinished");
     private readonly Git _git = new(processes, root);
 
     private Pipeline Pipeline => new(policy, prompts, agent, processes, root, log);
@@ -51,7 +49,7 @@ public sealed class App(Policy policy, PromptBook prompts, IAgent agent, IProces
         {
             queue.RemoveFirst();
             var item = node.Value;
-            if (File.Exists(Path.Combine(_ledgers, item.Id, "run.json"))) { log($"[{item.Id}] already built, skipped"); continue; }
+            if (File.Exists(Path.Combine(Ledger.BuiltIn(root), item.Id, "run.json"))) { log($"[{item.Id}] already built, skipped"); continue; }
 
             var result = await Pipeline.RunAsync(item, ct);
             if (result.Outcome == Outcome.Split)
@@ -186,7 +184,7 @@ public sealed class App(Policy policy, PromptBook prompts, IAgent agent, IProces
 
     public async Task<int> RetroAsync(bool openIssue, CancellationToken ct)
     {
-        var runs = Ledger.LoadAll(_ledgers).Concat(Ledger.LoadAll(_parked)).TakeLast(30).ToList();
+        var runs = Ledger.History(root).TakeLast(30).ToList();
         if (runs.Count == 0) { log("There are no runs to study yet."); return 0; }
         var ledger = new Ledger(new WorkItem("retro", "Retro", ""), log);
         var retro = await new Crew(policy, prompts, agent, ledger).AskAsync<Retro>("retro", root,
@@ -201,7 +199,7 @@ public sealed class App(Policy policy, PromptBook prompts, IAgent agent, IProces
 
     public int Report()
     {
-        var runs = Ledger.LoadAll(_ledgers).Concat(Ledger.LoadAll(_parked)).OrderBy(r => r.StartedAt).ToList();
+        var runs = Ledger.History(root);
         log("| Item | Outcome | Risk | Rejected | Decisions | Minutes | Cost |\n| --- | --- | --- | ---: | ---: | ---: | ---: |");
         foreach (var r in runs)
             log(string.Create(CultureInfo.InvariantCulture, $"| {r.Id} | {r.Outcome} | {r.Risk} | {r.Failures} | {r.Decisions.Count} | {r.Minutes:0.0} | ${r.CostUsd:0.00} |"));
@@ -212,7 +210,7 @@ public sealed class App(Policy policy, PromptBook prompts, IAgent agent, IProces
     }
 
     private void Keep(WorkItem item, RunResult result) =>
-        result.Ledger.Write(Path.Combine(_parked, $"{item.Id}-{result.Record.StartedAt:yyyyMMddHHmmss}"), result.Record);
+        result.Ledger.Write(Path.Combine(Ledger.UnfinishedIn(root), $"{item.Id}-{result.Record.StartedAt:yyyyMMddHHmmss}"), result.Record);
 
     private static WorkItem ReadIntent(string file)
     {

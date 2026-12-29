@@ -7,26 +7,26 @@ using Microsoft.Extensions.Logging;
 namespace SoftwareFactory;
 
 /// <summary>
-/// The signal panel: every story, its risk and its place in line. It holds no data of its own. GitHub labels are
-/// the only truth, so the panel, GitHub's own pages and the factory can never disagree.
+/// The signal panel: every story, its risk, its place in line and what became of it. It holds no data of its own.
+/// GitHub labels say where a story stands and the factory's run records say how it went, so nothing can disagree.
 /// </summary>
 public static class Panel
 {
     private const string Header = "X-Factory-Panel";
 
     public sealed record NewStory(string Title, string Body);
-    public sealed record Change(string? Priority, string? Risk, string? State);
+    public sealed record Change(string? Priority, string? Risk, string? State, string? Answer = null);
 
-    public static async Task<int> RunAsync(GitHub github, Func<CancellationToken, Task> intake, IntakeRules rules, int port, CancellationToken ct)
+    public static async Task<int> RunAsync(GitHub github, Func<CancellationToken, Task> intake, IntakeRules rules, string root, int port, CancellationToken ct)
     {
-        await using var app = Build(github, intake, rules, port);
+        await using var app = Build(github, intake, rules, root, port);
         await app.StartAsync(ct);
         Console.WriteLine($"The signal panel is at http://localhost:{port}. Press Ctrl+C to stop it.");
         await app.WaitForShutdownAsync(ct);
         return 0;
     }
 
-    public static WebApplication Build(GitHub github, Func<CancellationToken, Task> intake, IntakeRules rules, int port)
+    public static WebApplication Build(GitHub github, Func<CancellationToken, Task> intake, IntakeRules rules, string root, int port)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
@@ -37,7 +37,8 @@ public static class Panel
 
         var oneAtATime = new SemaphoreSlim(1);
         app.MapGet("/", () => Results.Stream(typeof(Panel).Assembly.GetManifestResourceStream("panel.html")!, "text/html; charset=utf-8"));
-        app.MapGet("/api/signals", () => ReadAsync(github, rules));
+        app.MapGet("/api/signals", () => ReadAsync(github, rules, root));
+        app.MapGet("/api/live", () => LiveFile.ReadAll(root));
         app.MapPost("/api/signals", async (NewStory story) => string.IsNullOrWhiteSpace(story.Title) ? Results.BadRequest("Give the story a title.")
             : Results.Ok(await github.OpenIssueAsync(story.Title.Trim(), story.Body.Trim(), GitHub.Inbox)));
         app.MapPost("/api/signals/{number:int}", (int number, Change change) => ApplyAsync(github, rules, number, change));
@@ -75,7 +76,7 @@ public static class Panel
         }
     }
 
-    private static async Task<object> ReadAsync(GitHub github, IntakeRules rules)
+    private static async Task<object> ReadAsync(GitHub github, IntakeRules rules, string root)
     {
         var notes = await github.LastNotesAsync();
         var now = DateTimeOffset.UtcNow;
@@ -88,7 +89,7 @@ public static class Panel
                     Today = Priority.Today(i.Priority ?? Priority.Unrated, i.CreatedAt, now, rules),
                     Source = Jira.KeyIn(i.Body) ?? "GitHub", i.CreatedAt, Url = github.UrlOf(i.Number), Note = notes.GetValueOrDefault(i.Number),
                 });
-        return new { github.Repository, Priorities = rules.Bands.Count + 1, Signals = signals };
+        return new { github.Repository, Priorities = rules.Bands.Count + 1, Signals = signals, Runs = Ledger.History(root) };
     }
 
     private static async Task<IResult> ApplyAsync(GitHub github, IntakeRules rules, int number, Change change)
@@ -98,6 +99,8 @@ public static class Panel
         string[] risks = ["low", "medium", "high"], states = ["inbox", "ready", "parked"];
         if (change.Priority is { } p && !priorities.Contains(p) || change.Risk is { } r && !risks.Contains(r) || change.State is { } s && !states.Contains(s))
             return Results.BadRequest("Unknown value.");
+        // First, because a story that is back in line can be picked up at any moment.
+        if (!string.IsNullOrWhiteSpace(change.Answer)) await github.AnswerAsync(number, change.Answer);
         if (change.Priority is not null) await github.ReplaceLabelAsync(number, Priority.Label, change.Priority);
         if (change.Risk is not null) await github.ReplaceLabelAsync(number, "risk:", change.Risk);
         // Being sent back to the inbox asks for a new opinion, so the old one must not stand in its way.

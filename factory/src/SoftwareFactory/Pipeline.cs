@@ -15,10 +15,11 @@ public sealed class Pipeline(Policy policy, PromptBook prompts, IAgent agent, IP
     {
         var workRoot = Path.Combine(Path.GetTempPath(), "software-factory", $"{item.Id}-{Guid.NewGuid().ToString("N")[..6]}");
         Directory.CreateDirectory(workRoot);
-        var run = new Run(this, item, new Ledger(item, log), workRoot, ct);
+        var live = new LiveFile(repository, item.Id);
+        var run = new Run(this, item, new Ledger(item, log, live), workRoot, ct);
         try { return await run.ExecuteAsync(); }
         catch (ParkException ex) { return run.Close(Outcome.Parked, ex.Message); }
-        finally { await run.CleanUpAsync(); }
+        finally { live.Delete(); await run.CleanUpAsync(); }
     }
 
     private sealed class Run

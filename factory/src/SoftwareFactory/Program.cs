@@ -31,8 +31,8 @@ try
         ["run", .. var rest] when rest.Any(a => !a.StartsWith("--")) =>
             await app.RunLocalAsync(rest.Where(a => !a.StartsWith("--")).ToList(), rest.Contains("--merge"), stop.Token),
         ["intake"] => await app.IntakeAsync(stop.Token),
-        ["panel"] => await Panel.RunAsync(await app.GitHubAsync(), app.IntakeAsync, policy.Intake, 5080, stop.Token),
-        ["panel", var port] when int.TryParse(port, out var number) => await Panel.RunAsync(await app.GitHubAsync(), app.IntakeAsync, policy.Intake, number, stop.Token),
+        ["panel"] => await Panel.RunAsync(await app.GitHubAsync(), app.IntakeAsync, policy.Intake, root, 5080, stop.Token),
+        ["panel", var port] when int.TryParse(port, out var number) => await Panel.RunAsync(await app.GitHubAsync(), app.IntakeAsync, policy.Intake, root, number, stop.Token),
         ["work"] => await app.WorkAsync(stop.Token),
         ["observe", var id] when long.TryParse(id, CultureInfo.InvariantCulture, out var runId) => await app.ObserveAsync(runId),
         ["retro", .. var rest] => await app.RetroAsync(rest.Contains("--issue"), stop.Token),

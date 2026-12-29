@@ -13,7 +13,7 @@ public sealed record RunRecord(string Id, string Title, DateTimeOffset StartedAt
 /// What happened, who decided, what it cost. Held in memory while a builder can still run, because it also
 /// holds the hidden scenarios; written next to the code once the builders are done.
 /// </summary>
-public sealed class Ledger(WorkItem item, Action<string> log)
+public sealed class Ledger(WorkItem item, Action<string> log, LiveFile? live = null)
 {
     private readonly DateTimeOffset _start = DateTimeOffset.UtcNow;
     private readonly List<StageEvent> _events = [];
@@ -24,9 +24,12 @@ public sealed class Ledger(WorkItem item, Action<string> log)
     public IReadOnlyList<DesignChoice> Design { get; set; } = [];
     public Dictionary<string, string> Documents { get; } = [];
 
+    public void Begin(string stage, string actor) => Show(stage, actor);
+
     public void Add(string stage, string actor, string outcome, decimal cost = 0, TimeSpan took = default)
     {
         _events.Add(new StageEvent(stage, actor, outcome, cost, Math.Round(took.TotalSeconds, 1)));
+        Show(null, null);
         log(string.Create(CultureInfo.InvariantCulture, $"[{item.Id}] {stage,-9} {actor,-8} {outcome}  (${cost:0.00}, total ${CostUsd:0.00})"));
     }
 
@@ -35,6 +38,10 @@ public sealed class Ledger(WorkItem item, Action<string> log)
         _decisions.Add(decision);
         log($"[{item.Id}] decision  {decision.DecidedBy}: {decision.Question} -> {decision.Choice}");
     }
+
+    private void Show(string? stage, string? actor) => live?.Write(new LiveRun(item.Id, item.Title, _start, stage, actor, DateTimeOffset.UtcNow,
+        // Outcomes stay out: they can describe the hidden exam, and a builder that is still working could read this file.
+        CostUsd, _events.Select(e => e with { Outcome = "" }).ToList(), Environment.ProcessId));
 
     public string DecisionsAsText() => _decisions.Count == 0 ? "None."
         : string.Join('\n', _decisions.Select(d => $"- {d.Question}\n  Decided: {d.Choice}. {d.Rationale}"));
@@ -78,7 +85,14 @@ public sealed class Ledger(WorkItem item, Action<string> log)
 
     private static string Cell(string text) => text.ReplaceLineEndings(" ").Replace("|", "\\|");
 
-    public static IReadOnlyList<RunRecord> LoadAll(string root) => !Directory.Exists(root) ? []
+    public static string BuiltIn(string repository) => Path.Combine(repository, "factory", "ledger");
+    public static string UnfinishedIn(string repository) => Path.Combine(repository, ".factory", "unfinished");
+
+    /// <summary>Every run this checkout knows about: the finished ones came with the code, the others ran on this machine.</summary>
+    public static IReadOnlyList<RunRecord> History(string repository) =>
+        LoadAll(BuiltIn(repository)).Concat(LoadAll(UnfinishedIn(repository))).OrderBy(r => r.StartedAt).ToList();
+
+    private static IReadOnlyList<RunRecord> LoadAll(string root) => !Directory.Exists(root) ? []
         : Directory.EnumerateFiles(root, "run.json", SearchOption.AllDirectories)
             .Select(f => JsonSerializer.Deserialize<RunRecord>(File.ReadAllText(f), Json.Options)!)
             .OrderBy(r => r.StartedAt).ToList();

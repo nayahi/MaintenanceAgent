@@ -100,6 +100,13 @@ public sealed class GitHub(IProcessRunner processes, string repository, string d
             .Where(c => c.Text.Contains(Footer, StringComparison.Ordinal))
             .DistinctBy(c => c.Issue).ToDictionary(c => c.Issue, c => c.Text[..c.Text.IndexOf(Footer, StringComparison.Ordinal)].Trim());
 
+    /// <summary>The text of the issue is what the factory builds from, so an answer belongs there and not only in a comment.</summary>
+    public async Task AnswerAsync(int issue, string answer)
+    {
+        var body = JsonDocument.Parse(await CallAsync("GET", $"issues/{issue}")).RootElement.GetProperty("body").GetString() ?? "";
+        await CallAsync("PATCH", $"issues/{issue}", new { body = $"{body.TrimEnd()}\n\n**Added after it was parked:** {answer.Trim()}" });
+    }
+
     public string Repository => repository;
     public string UrlOf(int issue) => $"https://github.com/{repository}/issues/{issue}";
 

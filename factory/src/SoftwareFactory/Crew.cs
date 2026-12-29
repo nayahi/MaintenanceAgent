@@ -54,6 +54,7 @@ public sealed class Crew(Policy policy, PromptBook prompts, IAgent agent, Ledger
             var left = policy.Limits.MaxRunUsd - ledger.CostUsd;
             if (left < 0.05m) throw new ParkException($"The run used its budget of ${policy.Limits.MaxRunUsd:0.00} before '{role}'.");
 
+            ledger.Begin(role, config.Model);
             var clock = Stopwatch.StartNew();
             try
             {

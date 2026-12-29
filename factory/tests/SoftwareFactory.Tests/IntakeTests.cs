@@ -193,10 +193,12 @@ public class IntakeTests : IDisposable
         Assert.Null(Jira.FromEnvironment("q"));
     }
 
+    private readonly string _checkout = Directory.CreateTempSubdirectory("factory-panel").FullName;
+
     private async Task WithPanelAsync(Func<HttpClient, Task> use)
     {
         var github = new GitHub(new FakeDotnet { GitHub = _github }, "me/app", ".");
-        await using var app = Panel.Build(github, _ => Task.CompletedTask, Policy.Load(Path.Combine(Workshop.FactoryHome, "policy.json")).Intake, 0);
+        await using var app = Panel.Build(github, _ => Task.CompletedTask, Policy.Load(Path.Combine(Workshop.FactoryHome, "policy.json")).Intake, _checkout, 0);
         await app.StartAsync();
         var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
         using var http = new HttpClient { BaseAddress = new Uri(address) };
@@ -248,5 +250,31 @@ public class IntakeTests : IDisposable
         var story = _github.Add("Greet", GitHub.Building);
         Assert.Equal(HttpStatusCode.BadGateway, (await http.SendAsync(Post("/api/signals/1", new { state = "parked" }))).StatusCode);
         Assert.Equal(GitHub.Building, Assert.Single(story.Labels));
+    });
+
+    [Fact]
+    public Task An_answer_goes_into_the_story_and_puts_it_back_in_line() => WithPanelAsync(async http =>
+    {
+        var story = _github.Add("Greet", GitHub.Parked, body: "Say hello.");
+        (await http.SendAsync(Post("/api/signals/1", new { answer = "In Spanish.", state = "ready" }))).EnsureSuccessStatusCode();
+        Assert.StartsWith("Say hello.", story.Body);
+        Assert.EndsWith("In Spanish.", story.Body);
+        Assert.Equal(GitHub.Ready, Assert.Single(story.Labels));
+    });
+
+    [Fact]
+    public Task A_run_can_be_watched_without_revealing_the_exam() => WithPanelAsync(async http =>
+    {
+        var file = new LiveFile(_checkout, "issue-1");
+        var ledger = new Ledger(new WorkItem("issue-1", "Greet", ""), _ => { }, file);
+        ledger.Add("exam", "code", "R1 fails for a name with an accent", 0.25m);
+        ledger.Begin("review", "opus");
+        var text = await http.GetStringAsync("/api/live");
+        var run = JsonNode.Parse(text)![0]!;
+        Assert.Equal(("issue-1", "review", "opus", 0.25m), ((string)run["id"]!, (string)run["stage"]!, (string)run["actor"]!, (decimal)run["costUsd"]!));
+        Assert.DoesNotContain("accent", text);
+
+        file.Write(new LiveRun("issue-1", "Greet", DateTimeOffset.UtcNow, null, null, DateTimeOffset.UtcNow, 0, [], int.MaxValue)); // killed
+        Assert.Equal("[]", await http.GetStringAsync("/api/live"));
     });
 }

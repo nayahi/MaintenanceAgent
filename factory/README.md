@@ -67,7 +67,9 @@ dotnet run --project factory/src/SoftwareFactory -- panel    # http://localhost:
 dotnet run --project factory/src/SoftwareFactory -- intake   # the same as "Rate the inbox"
 ```
 
-The panel uses your own `gh` login, listens on this machine only and stores nothing: the labels on GitHub are the only truth.
+The panel shows what waits for you first, then a board (or a list) from inbox to done. Open a story to see each step with its time and cost, the design that was chosen and why, and what was decided without you. If a story was parked, answer there: the answer is added to the issue's text, which is what the factory builds from, and the story goes back in line.
+
+It uses your own `gh` login, listens on this machine only and stores nothing. GitHub's labels say where a story stands, and the run records in this checkout say how it went, so run `git pull` to see what was finished elsewhere. A run is shown live only when it was started from this checkout. The live view gives no results, because a builder could read them and learn what the hidden exam checks.
 
 For Jira Cloud, set `JIRA_BASE_URL`, `JIRA_EMAIL` and `JIRA_API_TOKEN`, on GitHub as the variable `JIRA_BASE_URL` and two secrets. Each story is copied to an issue, and its writer gets the result as a comment in Jira. Anyone who can set the `factory` label in Jira can give the factory work. **Stories are not copied to a public repository** unless `copyJiraToPublicRepository` in the policy says so, because that would publish them.
 

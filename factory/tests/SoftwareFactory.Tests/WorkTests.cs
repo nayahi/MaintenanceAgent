@@ -11,7 +11,7 @@ internal sealed class FakeGitHub
     {
         public required int Number { get; init; }
         public required string Title { get; init; }
-        public string Body { get; init; } = "";
+        public string Body { get; set; } = "";
         public string Author { get; init; } = "OWNER";
         public string State { get; set; } = "open";
         public HashSet<string> Labels { get; init; } = [];
@@ -54,6 +54,8 @@ internal sealed class FakeGitHub
             ("DELETE", ["issues", _, "labels", var name]) => issue!.Labels.Remove(Uri.UnescapeDataString(name)),
             ("GET", ["issues", _, "comments"]) => issue!.Comments.Select(c => new { body = c }),
             ("POST", ["issues", _, "comments"]) => Comment(issue!, (string)body!["body"]!),
+            ("GET", ["issues", _]) => new { body = issue!.Body },
+            ("PATCH", ["issues", _]) when body!["body"] is { } text => issue!.Body = (string)text!,
             ("PATCH", ["issues", _]) => issue!.State = (string)body!["state"]!,
             ("POST", ["pulls"]) => new { number = 100 },
             ("PUT", ["pulls", "100", "merge"]) => Merge((string)body!["sha"]!),
