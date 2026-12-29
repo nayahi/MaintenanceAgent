@@ -1,0 +1,53 @@
+{
+  // Model names are aliases, so each role follows the newest release of its family.
+  // maxUsd is a ceiling for one call at API list price. tools: what exists. allow: what runs unasked.
+  "roles": {
+    "triage":  { "model": "sonnet", "effort": "medium", "maxUsd": 1.0, "tools": ["Read", "Glob", "Grep"], "allow": ["Read", "Glob", "Grep"] },
+    "wayfind": { "model": "opus",   "effort": "high",   "maxUsd": 3.0, "tools": ["Read", "Glob", "Grep"], "allow": ["Read", "Glob", "Grep"] },
+    "route":   { "model": "opus",   "effort": "medium", "maxUsd": 2.0, "tools": ["Read", "Glob", "Grep"], "allow": ["Read", "Glob", "Grep"] },
+    "decide":  { "model": "opus",   "effort": "medium", "maxUsd": 1.5, "tools": ["Read", "Glob", "Grep"], "allow": ["Read", "Glob", "Grep"] },
+    "appeal":  { "model": "fable",  "effort": "high",   "maxUsd": 4.0, "tools": ["Read", "Glob", "Grep"], "allow": ["Read", "Glob", "Grep"] },
+    "spec":    { "model": "opus",   "effort": "medium", "maxUsd": 2.0, "tools": ["Read", "Glob", "Grep"], "allow": ["Read", "Glob", "Grep"] },
+    "holdout": { "model": "opus",   "effort": "medium", "maxUsd": 2.0, "tools": ["Read", "Glob", "Grep"], "allow": ["Read", "Glob", "Grep"] },
+    "plan":    { "model": "opus",   "effort": "medium", "maxUsd": 2.5, "tools": ["Read", "Glob", "Grep"], "allow": ["Read", "Glob", "Grep"] },
+    "build":   { "model": "sonnet", "effort": "high",   "maxUsd": 5.0, "tools": ["Read", "Glob", "Grep", "Edit", "Write", "Bash"],
+                 "allow": ["Read", "Glob", "Grep", "Edit", "Write", "Bash(dotnet build *)", "Bash(dotnet test *)", "Bash(git diff *)", "Bash(git status *)", "Bash(git log *)"] },
+    "docs":    { "model": "sonnet", "effort": "medium", "maxUsd": 1.5, "tools": ["Read", "Glob", "Grep", "Edit", "Write"], "allow": ["Read", "Glob", "Grep", "Edit", "Write"] },
+    "verify":  { "model": "opus",   "effort": "medium", "maxUsd": 4.0, "tools": ["Read", "Glob", "Grep", "Edit", "Write", "Bash"],
+                 "allow": ["Read", "Glob", "Grep", "Edit", "Write", "Bash(dotnet build *)", "Bash(dotnet test *)"] },
+    "review":  { "model": "opus",   "effort": "high",   "maxUsd": 3.0, "tools": ["Read", "Glob", "Grep"], "allow": ["Read", "Glob", "Grep"] },
+    "review2": { "model": "fable",  "effort": "high",   "maxUsd": 5.0, "tools": ["Read", "Glob", "Grep"], "allow": ["Read", "Glob", "Grep"] },
+    "retro":   { "model": "opus",   "effort": "high",   "maxUsd": 3.0, "tools": ["Read", "Glob", "Grep"], "allow": ["Read", "Glob", "Grep"] }
+  },
+  // Every rejected attempt moves one rung down this list. High-risk items start on the second rung.
+  "builderLadder": [
+    { "model": "sonnet", "effort": "high" },
+    { "model": "sonnet", "effort": "xhigh" },
+    { "model": "opus",   "effort": "high" },
+    { "model": "opus",   "effort": "xhigh" },
+    { "model": "fable",  "effort": "high" }
+  ],
+  "limits": { "maxRunUsd": 20, "maxFailures": 7, "replanAfter": 4, "stageTimeoutMinutes": 40, "maxChangedLines": 1500, "maxSlices": 5, "maxItemsPerSession": 3 },
+  "gates": [
+    { "name": "build", "exe": "dotnet", "args": ["build", "MaintenanceAgent/MaintenanceAgent.csproj", "-warnaserror", "-nologo", "-v", "q"] },
+    { "name": "tests", "exe": "dotnet", "args": ["test", "tests/MaintenanceAgent.Tests/MaintenanceAgent.Tests.csproj", "-nologo", "-v", "q"] },
+    { "name": "vulnerable packages", "exe": "dotnet", "args": ["list", "MaintenanceAgent/MaintenanceAgent.csproj", "package", "--vulnerable", "--include-transitive"],
+      "failIfOutputMatches": "has the following vulnerable packages" }
+  ],
+  "holdouts": {
+    "testFile": "tests/MaintenanceAgent.Tests/FactoryExamTests.cs",
+    "className": "FactoryExamTests",
+    "project": "tests/MaintenanceAgent.Tests/MaintenanceAgent.Tests.csproj"
+  },
+  "paths": {
+    // The factory may not change its own rules, its workflows, or files that decide how a build runs.
+    "frozen": ["factory/**", ".github/**", ".claude/**", "LICENSE", ".gitignore", ".gitattributes", "**/Directory.Build.*", "Directory.Build.*", "**/nuget.config", "nuget.config", "global.json", "tests/MaintenanceAgent.Tests/FactoryExamTests.cs"],
+    // These delete files or run as SYSTEM: always high risk, always two reviewers from different models.
+    "guarded": ["Scripts/**", "MaintenanceAgent/Services/Tasks/**", "MaintenanceAgent/Services/PowerShellRunner.cs", "MaintenanceAgent/Services/CliArgs.cs"],
+    "tests": ["tests/**"]
+  },
+  "decisions": {
+    "appealBelowConfidence": 0.7,
+    "hardStops": ["credential", "payment", "legal", "irreversibleExternal"]
+  }
+}
