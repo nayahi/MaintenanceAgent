@@ -214,8 +214,10 @@ public class IntakeTests : IDisposable
     public Task The_panel_shows_signals_and_changes_their_labels() => WithPanelAsync(async http =>
     {
         var story = _github.Add("Faster report", [GitHub.Ready, "priority:3", "risk:low"], daysOld: 15);
+        await new GitHub(new FakeDotnet { GitHub = _github }, "me/app", ".").CommentAsync(1, "Rated.");
+        story.Comments.Add("A person says something later.");
         var signal = JsonNode.Parse(await http.GetStringAsync("/api/signals"))!["signals"]![0]!;
-        Assert.Equal((3, 2, "low", "ready"), ((int)signal["priority"]!, (int)signal["today"]!, (string)signal["risk"]!, (string)signal["state"]!));
+        Assert.Equal((3, 2, "low", "ready", "Rated."), ((int)signal["priority"]!, (int)signal["today"]!, (string)signal["risk"]!, (string)signal["state"]!, (string)signal["note"]!));
 
         (await http.SendAsync(Post("/api/signals/1", new { priority = "1", state = "parked" }))).EnsureSuccessStatusCode();
         Assert.Equal([GitHub.Parked, "priority:1", "risk:low"], story.Labels.Order());

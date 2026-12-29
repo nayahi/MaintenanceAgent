@@ -17,10 +17,10 @@
   button:disabled { opacity: .5; cursor: default; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .scroll { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
-  table { border-collapse: collapse; width: 100%; min-width: 860px; }
+  table { border-collapse: collapse; width: 100%; min-width: 900px; table-layout: fixed; }
   th, td { text-align: left; vertical-align: top; padding: 10px 12px; border-top: 1px solid var(--line); }
   thead th { border-top: 0; font-size: 14px; color: var(--soft); font-weight: 500; }
-  td.story { width: 46%; } td.story a { color: inherit; font-weight: 600; }
+  th:first-child { width: 40%; } th:last-child { width: 22%; } td:last-child button { margin: 0 6px 6px 0; } td.story a { color: inherit; font-weight: 600; }
   details { margin-top: 4px; } summary { cursor: pointer; color: var(--soft); font-size: 14px; }
   pre { white-space: pre-wrap; font: inherit; font-size: 14px; margin: 6px 0 0; }
   .high { color: var(--accent); font-weight: 600; }
@@ -53,13 +53,24 @@
   // Titles and notes come from outside, so they are only ever set as text.
   const make = (tag, text, set = {}) => Object.assign(document.createElement(tag), text === undefined ? {} : { textContent: text }, set);
   const cell = (...content) => { const td = make("td"); td.append(...content); return td; };
-  const act = async work => { try { await work(); await load(); } catch (e) { say(e.message); } };
+  let board;
+  // GitHub's lists lag a few seconds behind a change, so a change is shown at once and the list read again later.
+  let later;
+  const change = async (signal, what) => {
+    try {
+      await send(`/api/signals/${signal.number}`, what);
+      Object.assign(signal, what, what.state === "inbox" ? { priority: null, risk: null } : {});
+      if (what.priority) signal.today = Math.max(1, what.priority - (signal.waited || 0));
+      draw(); say(`#${signal.number} saved.`);
+      clearTimeout(later); later = setTimeout(() => load().catch(e => say(e.message)), 15000);
+    } catch (e) { say(e.message); draw(); }
+  };
   const pick = (signal, field, options, label) => {
     const select = make("select", undefined, { ariaLabel: `${label} of ${signal.title}`, disabled: signal.state === "building" });
     if (!signal[field]) select.append(make("option", "not set", { value: "" }));
     for (const o of options) select.append(make("option", o, { value: o, selected: String(signal[field]) === o }));
     if (signal[field] === "high") select.className = "high";
-    select.onchange = () => act(() => send(`/api/signals/${signal.number}`, { [field]: select.value }));
+    select.onchange = () => change(signal, { [field]: select.value });
     return select;
   };
   const moves = { inbox: [["Skip rating", "ready"]], ready: [["Rate again", "inbox"], ["Park", "parked"]], building: [], parked: [["Try again", "ready"]] };
@@ -68,18 +79,24 @@
     const story = cell(make("a", `#${signal.number} ${signal.title}`, { href: signal.url, target: "_blank", rel: "noopener" }));
     story.className = "story";
     if (!signal.trusted) story.append(make("div", "Written by someone without write access; it will not be built.", { className: "high" }));
-    if (signal.note) { const d = make("details"); d.append(make("summary", "Last note"), make("pre", signal.note)); story.append(d); }
+    if (signal.note) { const d = make("details"); d.append(make("summary", "Last note"), make("pre", signal.note.split("\n\n|")[0].replaceAll("**", ""))); story.append(d); }
     const days = Math.floor((Date.now() - new Date(signal.createdAt)) / 864e5);
     const priority = cell(pick(signal, "priority", priorities, "Priority"));
     if (signal.state === "ready" && signal.priority && signal.today < signal.priority) priority.append(make("div", `counts as ${signal.today} by waiting`, { className: "soft" }));
-    const buttons = moves[signal.state].map(([text, state]) => make("button", text, { onclick: () => act(() => send(`/api/signals/${signal.number}`, { state })) }));
+    const buttons = moves[signal.state].map(([text, state]) => make("button", text, { onclick: () => change(signal, { state }) }));
     const tr = make("tr");
     tr.append(story, priority, cell(pick(signal, "risk", ["low", "medium", "high"], "Risk")), cell(signal.source), cell(days === 0 ? "today" : `${days} d`), cell(...buttons));
     return tr;
   };
 
   const load = async () => {
-    const { repository, priorities, signals } = await send("/api/signals");
+    board = await send("/api/signals");
+    for (const s of board.signals) s.waited = (s.priority ?? 3) - s.today;
+    draw();
+  };
+
+  const draw = () => {
+    const { repository, priorities, signals } = board;
     $("repository").textContent = repository;
     $("lists").replaceChildren(...lists.flatMap(([state, title, hint]) => {
       const here = signals.filter(s => s.state === state).sort((a, b) => a.today - b.today || new Date(a.createdAt) - new Date(b.createdAt));
@@ -95,11 +112,13 @@
   };
 
   $("add").onclick = () => { $("new").hidden = !$("new").hidden; if (!$("new").hidden) $("new").elements.title.focus(); };
-  $("new").onsubmit = e => { e.preventDefault(); const f = e.target.elements; act(async () => { await send("/api/signals", { title: f.title.value, body: f.body.value }); e.target.reset(); e.target.hidden = true; say("Added to the inbox. GitHub can take a few seconds to show it."); }); };
+  $("new").onsubmit = e => { e.preventDefault(); const f = e.target.elements; send("/api/signals", { title: f.title.value, body: f.body.value })
+    .then(() => { e.target.reset(); e.target.hidden = true; say("Added to the inbox. It shows up here in a few seconds."); setTimeout(load, 8000); }, x => say(x.message)); };
   $("intake").onclick = async e => {
     e.target.disabled = true; say("Reading the stories and the code. This takes a minute or two.");
-    await act(async () => { await send("/api/intake", {}); say("Rated."); });
-    e.target.disabled = false;
+    try { await send("/api/intake", {}); await new Promise(r => setTimeout(r, 5000)); await load(); say("Rated."); }
+    catch (x) { say(x.message); }
+    finally { e.target.disabled = false; }
   };
   load().catch(e => say(e.message));
 }

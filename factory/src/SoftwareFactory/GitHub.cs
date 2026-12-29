@@ -97,8 +97,8 @@ public sealed class GitHub(IProcessRunner processes, string repository, string d
     public async Task<IReadOnlyDictionary<int, string>> LastNotesAsync() =>
         JsonDocument.Parse(await CallAsync("GET", "issues/comments?sort=created&direction=desc&per_page=100")).RootElement.EnumerateArray()
             .Select(c => (Issue: int.Parse(c.GetProperty("issue_url").GetString()!.Split('/')[^1]), Text: c.GetProperty("body").GetString() ?? ""))
-            .Where(c => c.Text.EndsWith(Footer, StringComparison.Ordinal))
-            .DistinctBy(c => c.Issue).ToDictionary(c => c.Issue, c => c.Text[..^Footer.Length].Trim());
+            .Where(c => c.Text.Contains(Footer, StringComparison.Ordinal))
+            .DistinctBy(c => c.Issue).ToDictionary(c => c.Issue, c => c.Text[..c.Text.IndexOf(Footer, StringComparison.Ordinal)].Trim());
 
     public string Repository => repository;
     public string UrlOf(int issue) => $"https://github.com/{repository}/issues/{issue}";
