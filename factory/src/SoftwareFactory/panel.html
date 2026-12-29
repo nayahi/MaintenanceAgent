@@ -117,7 +117,7 @@
 
   const facts = signal => {
     const line = make("span", undefined, { className: "small soft" });
-    if (signal.state === "done") { const r = runOf(signal); line.append(`${money(r.costUsd)}, ${Math.round(r.minutes)} min${r.failures ? `, sent back ${r.failures} times` : ""}`); return line; }
+    if (signal.state === "done") { const r = runOf(signal); line.append(`${money(r.costUsd)}, ${Math.round(r.minutes)} min${r.failures ? `, sent back ${r.failures === 1 ? "once" : `${r.failures} times`}` : ""}`); return line; }
     if (signal.source === "local") { line.append("Started from a file"); return line; }
     line.append(signal.priority ? `Priority ${signal.priority}` : "Not rated");
     if (signal.risk) line.append(", ", make("span", `${signal.risk} risk`, { className: signal.risk === "high" ? "high" : "" }));
