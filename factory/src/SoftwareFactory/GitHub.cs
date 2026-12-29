@@ -5,10 +5,18 @@ namespace SoftwareFactory;
 /// <summary>Issues are the queue and the human interface. Only this class holds a GitHub token.</summary>
 public sealed class GitHub(IProcessRunner processes, string repository, string directory)
 {
+    public const string Inbox = "factory:inbox", FromJira = "source:jira";
     public const string Ready = "factory:ready", Building = "factory:building", Done = "factory:done", Parked = "factory:parked";
     private static readonly string[] TrustedAuthors = ["OWNER", "MEMBER", "COLLABORATOR"];
 
-    public sealed record Issue(int Number, string Title, string Body, bool Trusted);
+    public sealed record Issue(int Number, string Title, string Body, bool Trusted, IReadOnlyList<string> Labels, DateTimeOffset CreatedAt)
+    {
+        public Risk? Risk => Enum.GetValues<Risk>().Where(r => Labels.Contains(RiskLabel(r))).Select(r => (Risk?)r).Max();
+        public int? Priority => Labels.Where(l => l.StartsWith(SoftwareFactory.Priority.Label, StringComparison.Ordinal))
+            .Select(l => int.TryParse(l[SoftwareFactory.Priority.Label.Length..], out var n) ? (int?)n : null).Min();
+    }
+
+    public static string RiskLabel(Risk risk) => $"risk:{risk.ToString().ToLowerInvariant()}";
 
     private async Task<string> CallAsync(string method, string path, object? body = null)
     {
@@ -18,36 +26,95 @@ public sealed class GitHub(IProcessRunner processes, string repository, string d
         return result.Ok ? result.StdOut : throw new InvalidOperationException($"GitHub {method} {path} failed: {result.Combined.Trim()}");
     }
 
-    public async Task<IReadOnlyList<Issue>> ListAsync(string label)
+    private async Task<List<JsonElement>> ReadAllAsync(string path)
     {
-        var json = await CallAsync("GET", $"issues?state=open&labels={Uri.EscapeDataString(label)}&sort=created&direction=asc&per_page=100");
-        return JsonDocument.Parse(json).RootElement.EnumerateArray()
+        List<JsonElement> all = [];
+        for (var page = 1; ; page++)
+        {
+            var items = JsonDocument.Parse(await CallAsync("GET", $"{path}&per_page=100&page={page}")).RootElement.EnumerateArray().ToList();
+            all.AddRange(items);
+            if (items.Count < 100) return all;
+        }
+    }
+
+    public async Task<IReadOnlyList<Issue>> ListAsync(string label, string state = "open") =>
+        (await ReadAllAsync($"issues?state={state}&labels={Uri.EscapeDataString(label)}&sort=created&direction=asc"))
             .Where(i => !i.TryGetProperty("pull_request", out _))
             .Select(i => new Issue(i.GetProperty("number").GetInt32(), i.GetProperty("title").GetString() ?? "", i.GetProperty("body").GetString() ?? "",
                 // Anyone may open an issue on a public repository, and its text ends up in a prompt.
                 TrustedAuthors.Contains(i.GetProperty("author_association").GetString())
-                || i.GetProperty("user").GetProperty("login").GetString() == "github-actions[bot]"))
+                || i.GetProperty("user").GetProperty("login").GetString() == "github-actions[bot]",
+                i.GetProperty("labels").EnumerateArray().Select(l => l.GetProperty("name").GetString()!).ToList(),
+                i.GetProperty("created_at").GetDateTimeOffset()))
             .ToList();
-    }
 
-    /// <summary>Creates the four labels on first use, so a person has something to click.</summary>
+    public async Task<bool> IsPublicAsync() =>
+        !JsonDocument.Parse(await CallAsync("GET", $"/repos/{repository}")).RootElement.GetProperty("private").GetBoolean();
+
+    /// <summary>Creates the labels on first use, so a person has something to click.</summary>
     public async Task EnsureLabelsAsync()
     {
         var known = JsonDocument.Parse(await CallAsync("GET", "labels?per_page=100")).RootElement.EnumerateArray()
             .Select(l => l.GetProperty("name").GetString()).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var (name, color, description) in new[]
         {
+            (Inbox, "1D76DB", "Rate this, then build it"), (FromJira, "0052CC", "Copied from Jira"),
             (Ready, "0E8A16", "Build this"), (Building, "FBCA04", "A session is on it"),
             (Done, "5319E7", "Finished by the factory"), (Parked, "D93F0B", "Stopped; the last comment says why"),
+            (RiskLabel(Risk.Low), "C2E0C6", "Built with the normal care"), (RiskLabel(Risk.Medium), "FEF2C0", "Built with the normal care"),
+            (RiskLabel(Risk.High), "B60205", "Stronger builder, two reviewers"),
+            ($"{Priority.Label}1", "B60205", "Next"), ($"{Priority.Label}2", "D93F0B", "Soon"),
+            ($"{Priority.Label}3", "FBCA04", "In turn"), ($"{Priority.Label}4", "C5DEF5", "When there is room"),
         })
             if (!known.Contains(name)) await CallAsync("POST", "labels", new { name, color, description });
     }
 
     public async Task MoveAsync(int issue, string from, string to)
     {
-        await CallAsync("POST", $"issues/{issue}/labels", new { labels = new[] { to } });
-        try { await CallAsync("DELETE", $"issues/{issue}/labels/{Uri.EscapeDataString(from)}"); }
-        catch (InvalidOperationException) { /* Someone removed the label first; the new one is what counts. */ }
+        await AddLabelsAsync(issue, to);
+        await RemoveLabelAsync(issue, from);
+    }
+
+    public Task AddLabelsAsync(int issue, params string[] labels) => CallAsync("POST", $"issues/{issue}/labels", new { labels });
+
+    public async Task RemoveLabelAsync(int issue, string label)
+    {
+        try { await CallAsync("DELETE", $"issues/{issue}/labels/{Uri.EscapeDataString(label)}"); }
+        catch (InvalidOperationException) { /* Someone removed the label first; that is what was wanted. */ }
+    }
+
+    /// <summary>Sets one label of a family such as "risk:" and takes the others away.</summary>
+    public async Task ReplaceLabelAsync(int issue, string family, string value)
+    {
+        var now = JsonDocument.Parse(await CallAsync("GET", $"issues/{issue}/labels?per_page=100")).RootElement.EnumerateArray()
+            .Select(l => l.GetProperty("name").GetString()!).Where(l => l.StartsWith(family, StringComparison.Ordinal)).ToList();
+        if (now.Contains(Building)) throw new InvalidOperationException($"#{issue} is being built right now.");
+        await AddLabelsAsync(issue, family + value);
+        foreach (var old in now.Where(l => l != family + value)) await RemoveLabelAsync(issue, old);
+    }
+
+    /// <summary>The newest thing the factory said about each issue, from the latest hundred comments.</summary>
+    public async Task<IReadOnlyDictionary<int, string>> LastNotesAsync() =>
+        JsonDocument.Parse(await CallAsync("GET", "issues/comments?sort=created&direction=desc&per_page=100")).RootElement.EnumerateArray()
+            .Select(c => (Issue: int.Parse(c.GetProperty("issue_url").GetString()!.Split('/')[^1]), Text: c.GetProperty("body").GetString() ?? ""))
+            .Where(c => c.Text.EndsWith(Footer, StringComparison.Ordinal))
+            .DistinctBy(c => c.Issue).ToDictionary(c => c.Issue, c => c.Text[..^Footer.Length].Trim());
+
+    public string Repository => repository;
+    public string UrlOf(int issue) => $"https://github.com/{repository}/issues/{issue}";
+
+    public async Task TurnAwayAsync(Issue issue, string from)
+    {
+        await CommentAsync(issue.Number, "This was written by someone without write access, so its text is not used as instructions. A maintainer can file it again in their own words.");
+        await MoveAsync(issue.Number, from, Parked);
+    }
+
+    /// <summary>Tells the person who wrote the story in Jira. The work is done by then, so a failure here is only logged.</summary>
+    public async Task AnswerInJiraAsync(Jira? jira, Issue issue, string text, Action<string> log)
+    {
+        if (jira is null || Jira.KeyIn(issue.Body) is not { } key) return;
+        try { await jira.CommentAsync(key, $"{text}\n\n{UrlOf(issue.Number)}"); }
+        catch (InvalidOperationException ex) { log($"#{issue.Number}: {key} could not be answered. {ex.Message}"); }
     }
 
     public Task CommentAsync(int issue, string text) => CallAsync("POST", $"issues/{issue}/comments", new { body = Cut(text) });
@@ -65,13 +132,14 @@ public sealed class GitHub(IProcessRunner processes, string repository, string d
     /// <summary>Reports a problem once: a second sighting becomes a comment on the open issue.</summary>
     public async Task<int> ReportOnceAsync(string title, string body)
     {
-        foreach (var label in new[] { Ready, Building, Parked })
+        foreach (var label in new[] { Inbox, Ready, Building, Parked })
             if ((await ListAsync(label)).FirstOrDefault(i => i.Title == title) is { } known)
             {
                 await CommentAsync(known.Number, $"Seen again.\n\n{body}");
                 return known.Number;
             }
-        return await OpenIssueAsync(title, body, Ready);
+        // Merged code that fails is an incident: it needs no rating to go first.
+        return await OpenIssueAsync(title, body, Ready, $"{Priority.Label}1");
     }
 
     public async Task<int> OpenPullRequestAsync(string branch, string target, string title, string body) =>
@@ -100,6 +168,7 @@ public sealed class GitHub(IProcessRunner processes, string repository, string d
     }
 
     // Posts appear under the account whose token is used, so each one says what wrote it.
-    private static string Cut(string text) =>
-        $"{(text.Length <= 60_000 ? text : text[..60_000] + "\n\n(cut)")}\n\n---\n_Generated by the software factory with [Claude Code](https://claude.ai/code)_";
+    private const string Footer = "\n\n---\n_Generated by the software factory with [Claude Code](https://claude.ai/code)_";
+
+    private static string Cut(string text) => (text.Length <= 60_000 ? text : text[..60_000] + "\n\n(cut)") + Footer;
 }

@@ -7,7 +7,7 @@ namespace SoftwareFactory;
 public sealed record StageEvent(string Stage, string Actor, string Outcome, decimal CostUsd, double Seconds);
 public sealed record DecisionRecord(string Question, string Choice, string Rationale, double? Confidence, bool Reversible, string DecidedBy, string Consequences);
 public sealed record RunRecord(string Id, string Title, DateTimeOffset StartedAt, string Outcome, string Detail, string Risk, int Failures,
-    decimal CostUsd, double Minutes, IReadOnlyList<StageEvent> Events, IReadOnlyList<DecisionRecord> Decisions);
+    decimal CostUsd, double Minutes, IReadOnlyList<StageEvent> Events, IReadOnlyList<DecisionRecord> Decisions, IReadOnlyList<DesignChoice>? Design = null);
 
 /// <summary>
 /// What happened, who decided, what it cost. Held in memory while a builder can still run, because it also
@@ -21,6 +21,7 @@ public sealed class Ledger(WorkItem item, Action<string> log)
 
     public decimal CostUsd => _events.Sum(e => e.CostUsd);
     public IReadOnlyList<DecisionRecord> Decisions => _decisions;
+    public IReadOnlyList<DesignChoice> Design { get; set; } = [];
     public Dictionary<string, string> Documents { get; } = [];
 
     public void Add(string stage, string actor, string outcome, decimal cost = 0, TimeSpan took = default)
@@ -39,7 +40,7 @@ public sealed class Ledger(WorkItem item, Action<string> log)
         : string.Join('\n', _decisions.Select(d => $"- {d.Question}\n  Decided: {d.Choice}. {d.Rationale}"));
 
     public RunRecord Close(string outcome, string detail, Risk risk, int failures) => new(item.Id, item.Title, _start, outcome, detail,
-        risk.ToString().ToLowerInvariant(), failures, CostUsd, Math.Round((DateTimeOffset.UtcNow - _start).TotalMinutes, 1), _events, _decisions);
+        risk.ToString().ToLowerInvariant(), failures, CostUsd, Math.Round((DateTimeOffset.UtcNow - _start).TotalMinutes, 1), _events, _decisions, Design);
 
     public void Write(string directory, RunRecord record)
     {
@@ -56,6 +57,12 @@ public sealed class Ledger(WorkItem item, Action<string> log)
         text.AppendLine($"# {run.Title}\n");
         text.AppendLine(CultureInfo.InvariantCulture, $"**{run.Outcome}** · risk {run.Risk} · {run.Failures} rejected attempt(s) · {run.Minutes:0.0} min · ${run.CostUsd:0.00} at API list price\n");
         if (run.Detail.Length > 0) text.AppendLine(run.Detail + "\n");
+        if (run.Design is { Count: > 0 })
+        {
+            text.AppendLine("## Design\n\n| Problem | Pattern | Why | Simpler option |\n| --- | --- | --- | --- |");
+            foreach (var d in run.Design) text.AppendLine($"| {Cell(d.Problem)} | {Cell(d.Pattern)} | {Cell(d.Why)} | {Cell(d.Simpler)} |");
+            text.AppendLine();
+        }
         text.AppendLine("## Decisions made without a human\n");
         if (run.Decisions.Count == 0) text.AppendLine("None were needed.");
         foreach (var d in run.Decisions)
@@ -65,9 +72,11 @@ public sealed class Ledger(WorkItem item, Action<string> log)
         }
         text.AppendLine("## Stages\n\n| Stage | Actor | Outcome | Cost | Seconds |\n| --- | --- | --- | ---: | ---: |");
         foreach (var e in run.Events)
-            text.AppendLine(CultureInfo.InvariantCulture, $"| {e.Stage} | {e.Actor} | {e.Outcome.ReplaceLineEndings(" ").Replace("|", "\\|")} | ${e.CostUsd:0.00} | {e.Seconds:0} |");
+            text.AppendLine(CultureInfo.InvariantCulture, $"| {e.Stage} | {e.Actor} | {Cell(e.Outcome)} | ${e.CostUsd:0.00} | {e.Seconds:0} |");
         return text.ToString();
     }
+
+    private static string Cell(string text) => text.ReplaceLineEndings(" ").Replace("|", "\\|");
 
     public static IReadOnlyList<RunRecord> LoadAll(string root) => !Directory.Exists(root) ? []
         : Directory.EnumerateFiles(root, "run.json", SearchOption.AllDirectories)

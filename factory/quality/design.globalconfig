@@ -1,0 +1,5 @@
+is_global = true
+global_level = 200
+# Cyclomatic complexity; the limit is in CodeMetricsConfig.txt. Coupling (CA1506) is left to the reviewer:
+# it always flags the composition root, whose whole job is to know every class.
+dotnet_diagnostic.CA1502.severity = warning

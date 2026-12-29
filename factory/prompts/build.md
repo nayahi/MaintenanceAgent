@@ -17,7 +17,7 @@
 Rulings, which win over the specification and the plan where they differ:
 {{decisions}}
 
-Work test first: write a test that fails for the right reason, make it pass, then tidy up. Follow the style of the code around you. Make the smallest change that meets the requirements, and leave unrelated code alone.
+Follow the design in the plan. If the code shows that it is wrong, do what is right and say so under assumptions.
 
 These checks run after you, and all must pass. Run the build and the tests yourself before you finish.
 {{gates}}

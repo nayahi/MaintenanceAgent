@@ -21,7 +21,7 @@ public sealed class Publisher(Policy policy, IProcessRunner processes, Git repos
             // The path rules already passed on the branch, which now also carries its own ledger entry.
             foreach (var gate in policy.Gates)
             {
-                var run = await processes.RunAsync(gate.Exe, gate.Args, root, ct: ct);
+                var run = await processes.RunAsync(gate.Exe, gate.ArgsIn(root), root, ct: ct);
                 if (!run.Ok) return $"'{gate.Name}' fails once merged with {target}.";
             }
             return null;

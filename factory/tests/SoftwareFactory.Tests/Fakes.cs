@@ -56,6 +56,7 @@ internal sealed class Workshop : IDisposable
     public static readonly WorkItem Item = new("demo", "Add a greeting", "Say hello.");
 
     public static string FactoryHome { get; } = FindHome();
+    public static PromptBook Prompts => new(Path.Combine(FactoryHome, "prompts"), Path.Combine(FactoryHome, "..", ".claude", "skills"));
 
     private Workshop()
     {
@@ -76,7 +77,7 @@ internal sealed class Workshop : IDisposable
             .On("triage", new Triage(TriageVerdict.Build, "clear", Risk.Low, []))
             .On("spec", new Spec("s", [new("R1", "Greets")], [], [], []))
             .On("holdout", new Holdouts([new("H1", "R1", HiddenText, HiddenText, HiddenText, HiddenText)]))
-            .On("plan", new Plan("a", [], [], [new("Greeting", "g", ["R1"])], []))
+            .On("plan", new Plan("a", [new("One place greets", "none", "One caller", "It is the simplest")], [], [], [new("Greeting", "g", ["R1"])], []))
             .On("build", r => { File.AppendAllText(Path.Combine(r.Directory, "app.txt"), "hello\n"); return new BuildReport("done", [], []); })
             .On("docs", new BuildReport("nothing to document", [], []))
             .On("verify", new Verification([new("H1", ScenarioStatus.Pass, "ok")]))
@@ -93,10 +94,10 @@ internal sealed class Workshop : IDisposable
     public string[] UnfinishedFiles => Directory.GetFiles(Path.Combine(Root, ".factory", "unfinished"), "*", SearchOption.AllDirectories);
 
     public Task<RunResult> RunAsync(WorkItem? item = null) =>
-        new Pipeline(Policy, new PromptBook(Path.Combine(FactoryHome, "prompts")), Agent, Processes, Root, _ => { }).RunAsync(item ?? Item);
+        new Pipeline(Policy, Prompts, Agent, Processes, Root, _ => { }).RunAsync(item ?? Item);
 
     public DecisionDesk Desk(Ledger ledger) =>
-        new(Policy, new Crew(Policy, new PromptBook(Path.Combine(FactoryHome, "prompts")), Agent, ledger), ledger, Root);
+        new(Policy, new Crew(Policy, Prompts, Agent, ledger), ledger, Root);
 
     private static string FindHome()
     {

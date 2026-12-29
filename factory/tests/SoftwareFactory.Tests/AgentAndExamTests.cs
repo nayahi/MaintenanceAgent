@@ -59,7 +59,7 @@ public class AgentAndExamTests
         File.WriteAllText(Path.Combine(directory, "_shared.md"), "");
         File.WriteAllText(Path.Combine(directory, "x.md"), "{{intent}}");
 
-        var text = new PromptBook(directory).Render("x", new Dictionary<string, string> { ["intent"] = "{{spec}}", ["spec"] = "leaked" });
+        var text = new PromptBook(directory, directory).Render("x", [], new Dictionary<string, string> { ["intent"] = "{{spec}}", ["spec"] = "leaked" });
 
         Assert.Contains("{{spec}}", text);
     }

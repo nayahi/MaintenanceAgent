@@ -12,7 +12,7 @@ Write `factory/intents/<short-name>.md`: a `# title`, then what the person wants
 Then either
 
 - run it here: `dotnet run --project factory/src/SoftwareFactory -- run factory/intents/<short-name>.md`, which takes from ten minutes to an hour and costs a few dollars, or
-- queue it: open a GitHub issue with the same text and the label `factory:ready`.
+- queue it: open a GitHub issue with the same text and the label `factory:inbox`. The factory rates its risk and priority first. With `factory:ready` it skips the rating.
 
 Add `--merge` only if the person asked for the result on their branch.
 

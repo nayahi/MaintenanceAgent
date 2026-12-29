@@ -59,8 +59,8 @@ public sealed class Pipeline(Policy policy, PromptBook prompts, IAgent agent, IP
         {
             _ledger.Documents["intent.md"] = Intent;
             var triage = await _crew.AskAsync<Triage>("triage", _factory.Repository, Values(), _ct);
-            _risk = triage.Risk;
-            _ledger.Add("triage", "code", $"{triage.Verdict}, risk {triage.Risk}");
+            _risk = triage.Risk > _item.AtLeast ? triage.Risk : _item.AtLeast;
+            _ledger.Add("triage", "code", $"{triage.Verdict}, risk {_risk}");
             if (triage.Verdict == TriageVerdict.Reject) return Close(Outcome.Rejected, triage.Reason);
             await _desk.ResolveAsync(triage.Questions, Intent, _ct);
             // An item that came out of a map is never mapped again, or a vague idea could split forever.
@@ -78,9 +78,7 @@ public sealed class Pipeline(Policy policy, PromptBook prompts, IAgent agent, IP
             var plan = await _crew.AskAsync<Plan>("plan", _factory.Repository, Values(), _ct);
             if (plan.Slices.Count == 0 || plan.Slices.Count > _policy.Limits.MaxSlices)
                 throw new ParkException($"The plan has {plan.Slices.Count} slices; between 1 and {_policy.Limits.MaxSlices} are allowed. Send it as several items.");
-            _plan = JsonSerializer.Serialize(plan, Json.Options);
-            await _desk.ResolveAsync(plan.Questions, $"{_spec}\n\n{_plan}", _ct);
-            _ledger.Documents["plan.json"] = _plan;
+            await AdoptAsync(plan, "plan.json");
 
             _base = await _repository.HeadAsync();
             _branch = $"factory/{_item.Id}-{Path.GetFileName(_workRoot)[^6..]}";
@@ -204,8 +202,14 @@ public sealed class Pipeline(Policy policy, PromptBook prompts, IAgent agent, IP
             if (_failures != _policy.Limits.ReplanAfter) return;
             var plan = await _crew.AskAsync<Plan>("plan", _worktree!.Directory,
                 Values(("evidence", $"The first approach was rejected {_failures} times. Plan a different way to finish from the current state.\n{evidence}")), _ct);
+            await AdoptAsync(plan, "plan-revised.json");
+        }
+
+        private async Task AdoptAsync(Plan plan, string document)
+        {
             _plan = JsonSerializer.Serialize(plan, Json.Options);
-            _ledger.Documents["plan-revised.json"] = _plan;
+            _ledger.Documents[document] = _plan;
+            _ledger.Design = plan.Design;
             await _desk.ResolveAsync(plan.Questions, $"{_spec}\n\n{_plan}", _ct);
         }
 
@@ -242,7 +246,7 @@ public sealed class Pipeline(Policy policy, PromptBook prompts, IAgent agent, IP
                 ["evidence"] = "This is the first plan.",
                 ["guarded"] = string.Join(", ", _policy.Paths.Guarded),
                 ["frozen"] = string.Join(", ", _policy.Paths.Frozen),
-                ["gates"] = string.Join('\n', _policy.Gates.Select(g => $"- {g.Exe} {string.Join(' ', g.Args)}")),
+                ["gates"] = string.Join('\n', _policy.Gates.Select(g => $"- {g.Exe} {string.Join(' ', g.ArgsIn(_worktree?.Directory ?? _factory.Repository))}")),
             };
             foreach (var (key, value) in extra) values[key] = value;
             return values;

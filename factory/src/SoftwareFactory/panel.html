@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signal panel</title>
+<style>
+  :root { color-scheme: light dark; --bg: light-dark(#e7e4df, #171513); --panel: light-dark(#fff, #211e1b); --ink: light-dark(#14110f, #f0ece6);
+    --soft: light-dark(#5d5750, #a9a196); --line: light-dark(#d3cec6, #3a352f); --accent: light-dark(#c8371e, #f0694f); }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 "Schibsted Grotesk", system-ui, sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 24px 20px 64px; }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: baseline; justify-content: space-between; }
+  h1 { font-size: 28px; margin: 0; letter-spacing: -.02em; } h2 { font-size: 18px; margin: 32px 0 8px; }
+  h2 span, .soft { color: var(--soft); font-weight: 400; }
+  button, select, input, textarea { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px; }
+  button { cursor: pointer; } button.main { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  button:disabled { opacity: .5; cursor: default; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .scroll { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+  table { border-collapse: collapse; width: 100%; min-width: 860px; }
+  th, td { text-align: left; vertical-align: top; padding: 10px 12px; border-top: 1px solid var(--line); }
+  thead th { border-top: 0; font-size: 14px; color: var(--soft); font-weight: 500; }
+  td.story { width: 46%; } td.story a { color: inherit; font-weight: 600; }
+  details { margin-top: 4px; } summary { cursor: pointer; color: var(--soft); font-size: 14px; }
+  pre { white-space: pre-wrap; font: inherit; font-size: 14px; margin: 6px 0 0; }
+  .high { color: var(--accent); font-weight: 600; }
+  form { display: grid; gap: 8px; margin-top: 12px; max-width: 640px; } form[hidden] { display: none; }
+  #status { min-height: 24px; margin: 8px 0 0; }
+</style>
+<main>
+  <header>
+    <div><h1>Signal panel</h1><div class="soft" id="repository"></div></div>
+    <div><button id="add">Add a story</button> <button id="intake" class="main">Rate the inbox</button></div>
+  </header>
+  <p id="status" role="status"></p>
+  <form id="new" hidden>
+    <label>Title<br><input name="title" required style="width:100%"></label>
+    <label>What do you want, and why?<br><textarea name="body" rows="5" style="width:100%"></textarea></label>
+    <div><button class="main">Put it in the inbox</button></div>
+  </form>
+  <div id="lists"></div>
+</main>
+<script>
+{
+  const $ = id => document.getElementById(id);
+  const lists = [["inbox", "Inbox", "not rated yet"], ["ready", "In line", "built from the top"], ["building", "Being built", ""], ["parked", "Parked", "waiting for you"]];
+  const say = text => { $("status").textContent = text; };
+  const send = async (path, body) => {
+    const reply = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "X-Factory-Panel": "1", "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!reply.ok) throw new Error(await reply.text() || `The panel answered ${reply.status}.`);
+    return reply.status === 204 ? null : reply.json();
+  };
+  // Titles and notes come from outside, so they are only ever set as text.
+  const make = (tag, text, set = {}) => Object.assign(document.createElement(tag), text === undefined ? {} : { textContent: text }, set);
+  const cell = (...content) => { const td = make("td"); td.append(...content); return td; };
+  const act = async work => { try { await work(); await load(); } catch (e) { say(e.message); } };
+  const pick = (signal, field, options, label) => {
+    const select = make("select", undefined, { ariaLabel: `${label} of ${signal.title}`, disabled: signal.state === "building" });
+    if (!signal[field]) select.append(make("option", "not set", { value: "" }));
+    for (const o of options) select.append(make("option", o, { value: o, selected: String(signal[field]) === o }));
+    if (signal[field] === "high") select.className = "high";
+    select.onchange = () => act(() => send(`/api/signals/${signal.number}`, { [field]: select.value }));
+    return select;
+  };
+  const moves = { inbox: [["Skip rating", "ready"]], ready: [["Rate again", "inbox"], ["Park", "parked"]], building: [], parked: [["Try again", "ready"]] };
+
+  const row = (signal, priorities) => {
+    const story = cell(make("a", `#${signal.number} ${signal.title}`, { href: signal.url, target: "_blank", rel: "noopener" }));
+    story.className = "story";
+    if (!signal.trusted) story.append(make("div", "Written by someone without write access; it will not be built.", { className: "high" }));
+    if (signal.note) { const d = make("details"); d.append(make("summary", "Last note"), make("pre", signal.note)); story.append(d); }
+    const days = Math.floor((Date.now() - new Date(signal.createdAt)) / 864e5);
+    const priority = cell(pick(signal, "priority", priorities, "Priority"));
+    if (signal.state === "ready" && signal.priority && signal.today < signal.priority) priority.append(make("div", `counts as ${signal.today} by waiting`, { className: "soft" }));
+    const buttons = moves[signal.state].map(([text, state]) => make("button", text, { onclick: () => act(() => send(`/api/signals/${signal.number}`, { state })) }));
+    const tr = make("tr");
+    tr.append(story, priority, cell(pick(signal, "risk", ["low", "medium", "high"], "Risk")), cell(signal.source), cell(days === 0 ? "today" : `${days} d`), cell(...buttons));
+    return tr;
+  };
+
+  const load = async () => {
+    const { repository, priorities, signals } = await send("/api/signals");
+    $("repository").textContent = repository;
+    $("lists").replaceChildren(...lists.flatMap(([state, title, hint]) => {
+      const here = signals.filter(s => s.state === state).sort((a, b) => a.today - b.today || new Date(a.createdAt) - new Date(b.createdAt));
+      const h2 = make("h2", `${title} `); h2.append(make("span", here.length ? `${here.length}${hint && `, ${hint}`}` : "empty"));
+      if (!here.length) return [h2];
+      const table = make("table"), head = make("tr"), body = make("tbody"), box = make("div", undefined, { className: "scroll" });
+      for (const name of ["Story", "Priority", "Risk", "From", "Waiting", ""]) head.append(make("th", name));
+      const thead = make("thead"); thead.append(head);
+      body.append(...here.map(s => row(s, Array.from({ length: priorities }, (_, i) => String(i + 1)))));
+      table.append(thead, body); box.append(table);
+      return [h2, box];
+    }));
+  };
+
+  $("add").onclick = () => { $("new").hidden = !$("new").hidden; if (!$("new").hidden) $("new").elements.title.focus(); };
+  $("new").onsubmit = e => { e.preventDefault(); const f = e.target.elements; act(async () => { await send("/api/signals", { title: f.title.value, body: f.body.value }); e.target.reset(); e.target.hidden = true; say("Added to the inbox. GitHub can take a few seconds to show it."); }); };
+  $("intake").onclick = async e => {
+    e.target.disabled = true; say("Reading the stories and the code. This takes a minute or two.");
+    await act(async () => { await send("/api/intake", {}); say("Rated."); });
+    e.target.disabled = false;
+  };
+  load().catch(e => say(e.message));
+}
+</script>

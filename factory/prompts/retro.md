@@ -4,6 +4,6 @@ Study these runs of the software factory and find what would make the next ones 
 {{runs}}
 </runs>
 
-Look for what repeats: the same check failing, the same station needing several rounds, decisions that go to appeal, money spent where it changed nothing, work that was parked for a reason a better instruction would have prevented. One bad run is an anecdote. Say how many runs support each proposal.
+Look at checks that fail again and again, stations that need several rounds, decisions that go to appeal, design choices the review rejected, and work that was parked for a reason a better instruction would have prevented.
 
-The factory lives in factory/policy.json and factory/prompts. Propose exact changes to them, at most five, most valuable first. If the evidence is too thin, propose nothing and say that.
+The factory lives in factory/policy.json (limits, models, which role uses which skill), factory/prompts (the job of each role) and .claude/skills (the working standards). Propose exact changes to them, at most five, most valuable first.

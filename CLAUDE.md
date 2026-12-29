@@ -10,7 +10,7 @@ MaintenanceAgent is a small .NET 8 console app that orchestrates a weekly Window
 2. Sends the scan's text output to a Hugging Face chat-completions model for AI-generated maintenance advice.
 3. Writes a combined Markdown report (scan output + AI advice) to `C:\Users\nayah\MaintenanceReports\`.
 
-The app's tests are in `tests/MaintenanceAgent.Tests`. `factory/` is a separate tool that builds changes to this app from a written intent; see `factory/README.md`. Its records of past changes are in `factory/ledger/`.
+The app's tests are in `tests/MaintenanceAgent.Tests`. `factory/` is a separate tool that builds changes to this app from a written intent; see `factory/README.md`. Its records of past changes are in `factory/ledger/`. The skills in `.claude/skills/` are also part of its prompts (`skills` in `factory/policy.json`), so a change to one changes how the factory builds.
 
 ## Common commands
 

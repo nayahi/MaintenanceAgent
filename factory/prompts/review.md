@@ -21,10 +21,6 @@ Already proven: the build, every test and the independent scenarios pass. Not pr
 Findings already ruled on, which are not to be raised again:
 {{settled}}
 
-The repository in your working directory contains the change. Read around the diff and look for:
-- behaviour that is wrong or missing against the specification, and existing behaviour that broke
-- deletion or cleanup that could reach further than intended, elevated execution, injection, exposed credentials
-- tests that would still pass if the code were wrong
-- complexity the change does not need
+The repository in your working directory contains the change. Judge the design by the design-code skill, in both directions: a missing structure and an unneeded one are the same kind of defect.
 
-important: you can describe the input or situation in which this goes wrong, and it is worth another round. nit: everything else. Ask for changes only for an important finding.
+important: you can describe the input or situation in which this goes wrong, or for design the next likely change that it makes harder, and it is worth another round. nit: everything else. Ask for changes only for an important finding.

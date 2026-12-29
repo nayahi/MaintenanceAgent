@@ -7,19 +7,33 @@ namespace SoftwareFactory;
 /// <summary>Ends work on one item. The queue moves on to the next one; nothing waits for a person.</summary>
 public sealed class ParkException(string reason) : Exception(reason);
 
-/// <summary>Prompts come from the orchestrator's own checkout, so a builder cannot rewrite its instructions.</summary>
-public sealed partial class PromptBook(string directory)
+/// <summary>
+/// A prompt is the shared rules, then the skills of the role (how to work), then its job (what to deliver).
+/// The policy picks the skills. A model left to choose often does not open them. All of it comes from the
+/// orchestrator's own checkout, so a builder cannot rewrite its instructions.
+/// </summary>
+public sealed partial class PromptBook(string directory, string skills)
 {
     [GeneratedRegex(@"\{\{(\w+)\}\}")]
     private static partial Regex Placeholder();
 
-    public string Render(string role, IReadOnlyDictionary<string, string> values)
+    [GeneratedRegex(@"\A---\s*\n.*?\n---\s*\n", RegexOptions.Singleline)]
+    private static partial Regex Frontmatter();
+
+    public string Skill(string name)
+    {
+        var file = Path.Combine(skills, name, "SKILL.md");
+        if (!File.Exists(file)) throw new InvalidDataException($"The policy names the skill '{name}', but {file} does not exist.");
+        return $"<skill name=\"{name}\">\n{Frontmatter().Replace(File.ReadAllText(file), "").Trim()}\n</skill>";
+    }
+
+    public string Render(string role, IReadOnlyList<string> skillNames, IReadOnlyDictionary<string, string> values)
     {
         var shared = File.ReadAllText(Path.Combine(directory, "_shared.md"));
         var template = File.ReadAllText(Path.Combine(directory, $"{role}.md"));
         // One pass over the template: text that came from an issue is never expanded a second time.
-        return shared + "\n\n" + Placeholder().Replace(template, m => values.TryGetValue(m.Groups[1].Value, out var v) ? v
-            : throw new InvalidOperationException($"Prompt '{role}' needs a value for '{m.Groups[1].Value}'."));
+        return string.Join("\n\n", [shared.Trim(), .. skillNames.Select(Skill), Placeholder().Replace(template, m => values.TryGetValue(m.Groups[1].Value, out var v) ? v
+            : throw new InvalidOperationException($"Prompt '{role}' needs a value for '{m.Groups[1].Value}'."))]);
     }
 }
 
@@ -33,7 +47,7 @@ public sealed class Crew(Policy policy, PromptBook prompts, IAgent agent, Ledger
     {
         var config = policy.Roles[role];
         if (rung is not null) config = config with { Model = rung.Model, Effort = rung.Effort };
-        var prompt = prompts.Render(role, values);
+        var prompt = prompts.Render(config.Prompt ?? role, config.Skills, values);
 
         for (var attempt = 1; ; attempt++)
         {

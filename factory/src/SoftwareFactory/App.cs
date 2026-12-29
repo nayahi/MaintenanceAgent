@@ -1,9 +1,10 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace SoftwareFactory;
 
-public sealed class App(Policy policy, PromptBook prompts, IAgent agent, IProcessRunner processes, string root, Action<string> log)
+public sealed class App(Policy policy, PromptBook prompts, IAgent agent, IProcessRunner processes, string root, Action<string> log, Jira? jira = null)
 {
     private const string FromMap = "<!-- factory: came out of a map -->";
     private readonly string _ledgers = Path.Combine(root, "factory", "ledger");
@@ -22,7 +23,8 @@ public sealed class App(Policy policy, PromptBook prompts, IAgent agent, IProces
             log($"{(found.Ok ? "ok     " : "missing")} {exe,-7} {(found.Ok ? found.StdOut.Split('\n')[0].Trim() : need)}");
             ok &= found.Ok || exe == "gh";
         }
-        log($"ok      policy  {policy.Roles.Count} roles, {policy.BuilderLadder.Count} builder rungs, {policy.Gates.Count} commands, ${policy.Limits.MaxRunUsd:0.00} per item");
+        foreach (var skill in policy.Roles.Values.SelectMany(r => r.Skills).Distinct()) prompts.Skill(skill);
+        log($"ok      policy  {policy.Roles.Count} roles, {policy.Roles.Values.SelectMany(r => r.Skills).Distinct().Count()} skills, {policy.BuilderLadder.Count} builder rungs, {policy.Gates.Count} commands, ${policy.Limits.MaxRunUsd:0.00} per item");
         if (!ok) return 1;
         // Installed is not the same as working. A sandbox that cannot start leaves an agent able to talk but not to run
         // anything, so the agent must report something it can only learn by running a command.
@@ -78,9 +80,8 @@ public sealed class App(Policy policy, PromptBook prompts, IAgent agent, IProces
 
     public async Task<int> WorkAsync(CancellationToken ct)
     {
-        var name = Environment.GetEnvironmentVariable("GITHUB_REPOSITORY") ?? throw new InvalidOperationException("Set GITHUB_REPOSITORY to owner/name.");
         var target = Environment.GetEnvironmentVariable("FACTORY_TARGET_BRANCH") is { Length: > 0 } t ? t : throw new InvalidOperationException("Set FACTORY_TARGET_BRANCH.");
-        var github = new GitHub(processes, name, root);
+        var github = await GitHubAsync();
 
         await github.EnsureLabelsAsync();
         // The workflow allows one session at a time, so anything still marked as building was abandoned.
@@ -96,13 +97,8 @@ public sealed class App(Policy policy, PromptBook prompts, IAgent agent, IProces
         for (var done = 0; done < policy.Limits.MaxItemsPerSession; done++)
         {
             ct.ThrowIfCancellationRequested();
-            if ((await github.ListAsync(GitHub.Ready)).FirstOrDefault() is not { } issue) { log("The queue is empty."); break; }
-            if (!issue.Trusted)
-            {
-                await github.CommentAsync(issue.Number, "This was written by someone without write access, so its text is not used as instructions. A maintainer can file it again in their own words.");
-                await github.MoveAsync(issue.Number, GitHub.Ready, GitHub.Parked);
-                continue;
-            }
+            if (Next(await github.ListAsync(GitHub.Ready)) is not { } issue) { log("The queue is empty."); break; }
+            if (!issue.Trusted) { await github.TurnAwayAsync(issue, GitHub.Ready); continue; }
             await github.MoveAsync(issue.Number, GitHub.Ready, GitHub.Building);
             await _git.RunAsync("fetch", "origin", target);
             await _git.RunAsync("checkout", "--detach", $"origin/{target}");
@@ -116,9 +112,28 @@ public sealed class App(Policy policy, PromptBook prompts, IAgent agent, IProces
         return 0;
     }
 
+    public async Task<int> IntakeAsync(CancellationToken ct)
+    {
+        await new Intake(policy, prompts, agent, await GitHubAsync(), jira, root, log).RunAsync(ct);
+        return 0;
+    }
+
+    private GitHub.Issue? Next(IEnumerable<GitHub.Issue> ready) => ready
+        .OrderBy(i => Priority.Today(i.Priority ?? Priority.Unrated, i.CreatedAt, DateTimeOffset.UtcNow, policy.Intake)).ThenBy(i => i.CreatedAt).FirstOrDefault();
+
+    /// <summary>On GitHub the repository is given; on a person's machine it is where 'origin' points.</summary>
+    public async Task<GitHub> GitHubAsync()
+    {
+        var name = Environment.GetEnvironmentVariable("GITHUB_REPOSITORY");
+        if (string.IsNullOrEmpty(name))
+            name = Regex.Match((await _git.RunAsync("remote", "get-url", "origin")).Trim(), @"[:/]([^/:]+/[^/]+?)(\.git)?/?$") is { Success: true } m ? m.Groups[1].Value
+                : throw new InvalidOperationException("Set GITHUB_REPOSITORY to owner/name.");
+        return new GitHub(processes, name, root);
+    }
+
     private async Task BuildIssueAsync(GitHub github, GitHub.Issue issue, string target, CancellationToken ct)
     {
-        var item = new WorkItem($"issue-{issue.Number}", issue.Title, issue.Body, MaySplit: !issue.Body.Contains(FromMap));
+        var item = new WorkItem($"issue-{issue.Number}", issue.Title, issue.Body, MaySplit: !issue.Body.Contains(FromMap), AtLeast: issue.Risk ?? Risk.Low);
         var result = await Pipeline.RunAsync(item, ct);
         var report = Ledger.Report(result.Record);
         switch (result.Outcome)
@@ -127,19 +142,23 @@ public sealed class App(Policy policy, PromptBook prompts, IAgent agent, IProces
                 await github.CommentAsync(issue.Number, $"Not building this. {result.Detail}");
                 await github.MoveAsync(issue.Number, GitHub.Building, GitHub.Done);
                 await github.CloseAsync(issue.Number, completed: false);
+                await github.AnswerInJiraAsync(jira, issue, $"Not building this. {result.Detail}", log);
                 return;
             case Outcome.Split:
                 Keep(item, result);
+                var rating = issue.Labels.Where(l => l.StartsWith(Priority.Label) || l.StartsWith("risk:"));
                 foreach (var child in result.Children)
-                    await github.OpenIssueAsync(child.Title, $"{child.Body}\n\nPart of #{issue.Number}.\n{FromMap}", GitHub.Ready);
+                    await github.OpenIssueAsync(child.Title, $"{child.Body}\n\nPart of #{issue.Number}.\n{FromMap}", [GitHub.Ready, .. rating]);
                 await github.CommentAsync(issue.Number, report);
                 await github.MoveAsync(issue.Number, GitHub.Building, GitHub.Done);
                 await github.CloseAsync(issue.Number, completed: true);
+                await github.AnswerInJiraAsync(jira, issue, $"Split into {result.Children.Count} smaller stories. {result.Detail}", log);
                 return;
             case Outcome.Parked:
                 Keep(item, result);
                 await github.CommentAsync(issue.Number, report);
                 await github.MoveAsync(issue.Number, GitHub.Building, GitHub.Parked);
+                await github.AnswerInJiraAsync(jira, issue, $"Stopped and waiting for a person. {result.Detail}", log);
                 return;
         }
 
@@ -151,6 +170,7 @@ public sealed class App(Policy policy, PromptBook prompts, IAgent agent, IProces
         await github.CommentAsync(issue.Number, $"Built and merged in #{pull}.");
         await github.MoveAsync(issue.Number, GitHub.Building, GitHub.Done);
         await github.CloseAsync(issue.Number, completed: true);
+        await github.AnswerInJiraAsync(jira, issue, $"Built and merged in pull request #{pull}.", log);
         // Last, because the work is merged by now: a server that keeps the branch must not turn success into failure.
         try { await _git.RunAsync("push", "origin", "--delete", result.Branch!); }
         catch (InvalidOperationException) { log($"[{item.Id}] merged, but the branch {result.Branch} could not be deleted."); }
@@ -158,7 +178,7 @@ public sealed class App(Policy policy, PromptBook prompts, IAgent agent, IProces
 
     public async Task<int> ObserveAsync(long runId)
     {
-        var github = new GitHub(processes, Environment.GetEnvironmentVariable("GITHUB_REPOSITORY") ?? throw new InvalidOperationException("Set GITHUB_REPOSITORY."), root);
+        var github = await GitHubAsync();
         var (title, body) = await github.DescribeFailureAsync(runId);
         log($"Reported as #{await github.ReportOnceAsync(title, body)}");
         return 0;
@@ -175,8 +195,7 @@ public sealed class App(Policy policy, PromptBook prompts, IAgent agent, IProces
         log(text);
         // No 'ready' label: these change the factory's own rules, which only a person may do.
         if (openIssue && retro.Proposals.Count > 0)
-            await new GitHub(processes, Environment.GetEnvironmentVariable("GITHUB_REPOSITORY") ?? throw new InvalidOperationException("Set GITHUB_REPOSITORY."), root)
-                .OpenIssueAsync($"Factory retro {DateTime.UtcNow:yyyy-MM-dd}", text);
+            await (await GitHubAsync()).OpenIssueAsync($"Factory retro {DateTime.UtcNow:yyyy-MM-dd}", text);
         return 0;
     }
 

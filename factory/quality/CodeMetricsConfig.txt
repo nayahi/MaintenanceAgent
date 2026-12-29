@@ -1,0 +1,2 @@
+# A method may have at most 15 paths through it.
+CA1502(Method): 15

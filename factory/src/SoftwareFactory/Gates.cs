@@ -13,13 +13,13 @@ public sealed partial class Gates(Policy policy, IProcessRunner processes)
     [GeneratedRegex(@"^\s*\[(Fact|Theory|InlineData)\b")]
     private static partial Regex TestAttribute();
 
-    [GeneratedRegex(@"\bSkip\s*=|#pragma\s+warning\s+disable|\[(?:\w+\.)*(?:SuppressMessage|ExcludeFromCodeCoverage)|<NoWarn>|<IsTestProject>\s*false")]
+    [GeneratedRegex(@"\bSkip\s*=|#pragma\s+warning\s+disable|\[(?:\w+\.)*(?:SuppressMessage|ExcludeFromCodeCoverage)|<NoWarn>|<RunAnalyzers|<EnableNETAnalyzers|<IsTestProject>\s*false")]
     private static partial Regex Silencer();
 
     public IReadOnlyList<GateResult> InspectDiff(Diff diff)
     {
-        var added = Lines(diff.Patch, '+').ToList();
-        var removed = Lines(diff.Patch, '-').ToList();
+        var added = diff.Lines('+').ToList();
+        var removed = diff.Lines('-').ToList();
 
         var frozen = diff.Files.Where(f => Glob.MatchesAny(policy.Paths.Frozen, f)).ToList();
         var leaks = added.Where(l => Secret().IsMatch(l.Text)).Select(l => l.File).Distinct().ToList();
@@ -44,12 +44,13 @@ public sealed partial class Gates(Policy policy, IProcessRunner processes)
     {
         var diff = await worktree.DiffAsync(baseCommit);
         var results = InspectDiff(diff).ToList();
+        results.Add(await FindDuplicatesAsync(worktree, diff));
         // Building runs whatever the project files say, so a diff that broke a rule above is not built at all.
         if (results.Any(r => !r.Passed)) return results;
 
         foreach (var gate in policy.Gates)
         {
-            var run = await processes.RunAsync(gate.Exe, gate.Args, worktree.Directory, timeout: TimeSpan.FromMinutes(10), ct: ct);
+            var run = await processes.RunAsync(gate.Exe, gate.ArgsIn(worktree.Directory), worktree.Directory, timeout: TimeSpan.FromMinutes(10), ct: ct);
             var passed = run.Ok && (gate.FailIfOutputMatches is null || !Regex.IsMatch(run.Combined, gate.FailIfOutputMatches));
             results.Add(Check(gate.Name, passed, Tail(run.Combined, 4000)));
             if (!passed) break;
@@ -57,25 +58,16 @@ public sealed partial class Gates(Policy policy, IProcessRunner processes)
         return results;
     }
 
+    private async Task<GateResult> FindDuplicatesAsync(Git worktree, Diff diff)
+    {
+        var files = (await worktree.RunAsync("-c", "core.quotepath=off", "ls-files")).Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Where(f => Glob.MatchesAny(policy.Duplicates.Files, f) && File.Exists(Path.Combine(worktree.Directory, f)))
+            .ToDictionary(f => f, f => File.ReadAllLines(Path.Combine(worktree.Directory, f)));
+        var found = Duplicates.Find(diff.Lines('+'), files, policy.Duplicates.MinLines);
+        return Check("no duplicates", found.Count == 0, $"Added code repeats code that is already there. Give it one home and use that: {string.Join("; ", found)}");
+    }
+
     private static GateResult Check(string name, bool passed, string detail) => new(name, passed, passed ? "" : detail);
 
     private static string Tail(string text, int max) => text.Length <= max ? text.Trim() : "..." + text[^max..].Trim();
-
-    private static IEnumerable<(string File, string Text)> Lines(string patch, char sign)
-    {
-        var file = "";
-        var inHunk = false;
-        foreach (var raw in patch.Split('\n'))
-        {
-            var line = raw.TrimEnd('\r');
-            if (line.StartsWith("diff --git ", StringComparison.Ordinal))
-            {
-                inHunk = false;
-                file = line[(line.LastIndexOf(" b/", StringComparison.Ordinal) + 3)..];
-            }
-            else if (line.StartsWith("@@", StringComparison.Ordinal)) inHunk = true;
-            // Header lines (--- a/x, +++ b/x) come before the first hunk, so a removed "-- comment" still counts.
-            else if (inHunk && line.Length > 0 && line[0] == sign) yield return (file, line[1..]);
-        }
-    }
 }

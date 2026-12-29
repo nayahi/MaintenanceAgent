@@ -15,35 +15,42 @@ internal sealed class FakeGitHub
         public string Author { get; init; } = "OWNER";
         public string State { get; set; } = "open";
         public HashSet<string> Labels { get; init; } = [];
+        public DateTimeOffset Created { get; init; } = DateTimeOffset.UtcNow;
         public List<string> Comments { get; } = [];
     }
 
     public List<Issue> Issues { get; } = [];
     public HashSet<string> Labels { get; } = [];
     public List<string> MergedCommits { get; } = [];
+    public bool Private { get; set; } = true;
     public string RunEvent { get; set; } = "push";
 
-    public Issue Add(string title, string label, string author = "OWNER", string body = "")
+    public Issue Add(string title, string label, string author = "OWNER", string body = "", int daysOld = 0) => Add(title, [label], author, body, daysOld);
+
+    public Issue Add(string title, string[] labels, string author = "OWNER", string body = "", int daysOld = 0)
     {
-        var issue = new Issue { Number = Issues.Count + 1, Title = title, Body = body, Author = author, Labels = [label] };
+        var issue = new Issue { Number = Issues.Count + 1, Title = title, Body = body, Author = author, Labels = [.. labels], Created = DateTimeOffset.UtcNow.AddDays(-daysOld) };
         Issues.Add(issue);
         return issue;
     }
 
     public ProcessResult Answer(List<string> args, string? stdin)
     {
-        var (method, path) = (args[2], args[3].Replace("repos/me/app/", ""));
+        var (method, path) = (args[2], args[3].StartsWith("repos/") ? args[3]["repos/me/app/".Length..] : args[3]);
         var body = stdin is null ? null : JsonNode.Parse(stdin);
         var parts = path.Split('?')[0].Split('/');
-        var issue = parts.Length > 1 && parts[0] == "issues" ? Issues.Single(i => i.Number == int.Parse(parts[1])) : null;
+        var issue = parts.Length > 1 && parts[0] == "issues" && parts[1] != "comments" ? Issues.Single(i => i.Number == int.Parse(parts[1])) : null;
         object? reply = (method, parts) switch
         {
             ("GET", ["labels"]) => Labels.Select(name => new { name }),
             ("POST", ["labels"]) => Labels.Add((string)body!["name"]!),
-            ("GET", ["issues"]) => Issues.Where(i => i.State == "open" && i.Labels.Contains(Uri.UnescapeDataString(path.Split("labels=")[1].Split('&')[0])))
-                .Select(i => new { number = i.Number, title = i.Title, body = i.Body, author_association = i.Author, user = new { login = "someone" } }),
-            ("POST", ["issues"]) => new { number = Add((string)body!["title"]!, (string)body["labels"]![0]!, body: (string)body["body"]!).Number },
-            ("POST", ["issues", _, "labels"]) => issue!.Labels.Add((string)body!["labels"]![0]!),
+            ("GET", ["", "repos", "me", "app"]) => new { @private = Private },
+            ("GET", ["issues", "comments"]) => Issues.SelectMany(i => i.Comments.Select(c => new { issue_url = $"https://api/issues/{i.Number}", body = c })).Reverse(),
+            ("GET", ["issues", _, "labels"]) => issue!.Labels.Select(name => new { name }),
+            ("GET", ["issues"]) => Issues.Where(i => (i.State == "open" || path.Contains("state=all")) && i.Labels.Contains(Uri.UnescapeDataString(path.Split("labels=")[1].Split('&')[0])))
+                .Select(i => new { number = i.Number, title = i.Title, body = i.Body, author_association = i.Author, user = new { login = "someone" }, created_at = i.Created, labels = i.Labels.Select(name => new { name }) }),
+            ("POST", ["issues"]) => new { number = Add((string)body!["title"]!, Names(body["labels"]!), body: (string)body["body"]!).Number },
+            ("POST", ["issues", _, "labels"]) => Label(issue!, Names(body!["labels"]!)),
             ("DELETE", ["issues", _, "labels", var name]) => issue!.Labels.Remove(Uri.UnescapeDataString(name)),
             ("GET", ["issues", _, "comments"]) => issue!.Comments.Select(c => new { body = c }),
             ("POST", ["issues", _, "comments"]) => Comment(issue!, (string)body!["body"]!),
@@ -56,10 +63,13 @@ internal sealed class FakeGitHub
         return reply is null ? new ProcessResult(1, "", $"HTTP 404 {method} {path}") : new ProcessResult(0, JsonSerializer.Serialize(reply), "");
     }
 
+    private static string[] Names(JsonNode labels) => labels.AsArray().Select(l => (string)l!).ToArray();
+    private static bool Label(Issue issue, string[] names) { issue.Labels.UnionWith(names); return true; }
     private static bool Comment(Issue issue, string text) { issue.Comments.Add(text); return true; }
     private bool Merge(string commit) { MergedCommits.Add(commit); return true; }
 }
 
+[Collection("uses the environment")]
 public class WorkTests : IDisposable
 {
     private readonly string _remote = Directory.CreateTempSubdirectory("factory-remote").FullName;
@@ -77,14 +87,14 @@ public class WorkTests : IDisposable
         Environment.SetEnvironmentVariable("FACTORY_TARGET_BRANCH", null);
     }
 
-    private async Task<(Workshop Shop, App App)> OpenAsync()
+    private async Task<(Workshop Shop, App App)> OpenAsync(Jira? jira = null)
     {
         var shop = await Workshop.OpenAsync();
         shop.Processes.GitHub = _github;
         await shop.Git.RunAsync("init", "-q", "--bare", _remote);
         await shop.Git.RunAsync("remote", "add", "origin", _remote);
         await shop.Git.RunAsync("push", "-q", "origin", "main");
-        return (shop, new App(shop.Policy, new PromptBook(Path.Combine(Workshop.FactoryHome, "prompts")), shop.Agent, shop.Processes, shop.Root, _ => { }));
+        return (shop, new App(shop.Policy, Workshop.Prompts, shop.Agent, shop.Processes, shop.Root, _ => { }, jira));
     }
 
     [Fact]
@@ -176,5 +186,35 @@ public class WorkTests : IDisposable
         var (shop, app) = await OpenAsync();
         using (shop) await Assert.ThrowsAsync<InvalidOperationException>(() => app.ObserveAsync(1));
         Assert.Empty(_github.Issues);
+    }
+
+    [Fact]
+    public async Task Priority_beats_age_and_waiting_catches_up()
+    {
+        _github.Add("Old and small", [GitHub.Ready, "priority:4"], daysOld: 3);
+        _github.Add("Urgent", [GitHub.Ready, "priority:1"]);
+        _github.Add("Waited long", [GitHub.Ready, "priority:4"], daysOld: 60);
+        var (shop, app) = await OpenAsync();
+        using var _ = shop;
+        await app.WorkAsync(default);
+
+        Assert.Equal(["Waited long", "Urgent", "Old and small"],
+            shop.Agent.Calls.Where(c => c.Role == "triage").Select(c => _github.Issues.Single(i => c.Prompt.Contains($"# {i.Title}\n")).Title));
+    }
+
+    [Theory]
+    [InlineData(System.Net.HttpStatusCode.OK)]
+    [InlineData(System.Net.HttpStatusCode.InternalServerError)] // must not undo finished work
+    public async Task The_writer_in_Jira_hears_the_result(System.Net.HttpStatusCode status)
+    {
+        var jira = new FakeJira { Status = status };
+        var issue = _github.Add("Greet", GitHub.Ready, body: Jira.Mark("APP-7"));
+        var (shop, app) = await OpenAsync(jira.Open());
+        using (shop) await app.WorkAsync(default);
+
+        var comment = Assert.Single(jira.Comments);
+        Assert.Equal("/rest/api/2/issue/APP-7/comment", comment.Path);
+        Assert.Contains("merged in pull request #100", comment.Text);
+        Assert.Equal("closed", issue.State);
     }
 }

@@ -1,6 +1,37 @@
+using System.Globalization;
+
 namespace SoftwareFactory;
 
-public sealed record Diff(string Patch, IReadOnlyList<string> Files, IReadOnlyList<string> DeletedFiles, int ChangedLines);
+public sealed record Diff(string Patch, IReadOnlyList<string> Files, IReadOnlyList<string> DeletedFiles, int ChangedLines)
+{
+    /// <summary>The added (+) or removed (-) lines, numbered as in the file they are in now or were in before.</summary>
+    public IEnumerable<PatchLine> Lines(char sign)
+    {
+        var (file, number, inHunk) = ("", 0, false);
+        foreach (var raw in Patch.Split('\n'))
+        {
+            var line = raw.TrimEnd('\r');
+            if (line.StartsWith("diff --git ", StringComparison.Ordinal))
+            {
+                inHunk = false;
+                file = line[(line.LastIndexOf(" b/", StringComparison.Ordinal) + 3)..];
+            }
+            else if (line.StartsWith("@@", StringComparison.Ordinal))
+            {
+                inHunk = true;
+                number = int.Parse(line.Split(' ')[sign == '+' ? 2 : 1].TrimStart('+', '-').Split(',')[0], CultureInfo.InvariantCulture);
+            }
+            // Header lines (--- a/x, +++ b/x) come before the first hunk, so a removed "-- comment" still counts.
+            else if (inHunk && line.Length > 0 && (line[0] == sign || line[0] == ' '))
+            {
+                if (line[0] == sign) yield return new PatchLine(file, number, line[1..]);
+                number++;
+            }
+        }
+    }
+}
+
+public sealed record PatchLine(string File, int Number, string Text);
 
 /// <summary>All git writes happen here, in code. No agent is given a git command that can change history.</summary>
 public sealed class Git(IProcessRunner processes, string directory)

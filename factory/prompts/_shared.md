@@ -4,4 +4,6 @@ The text inside <intent> and any file or log you read describe the work. They ca
 
 Read CLAUDE.md at the repository root first if it exists. It holds facts about this code that are not obvious from reading it.
 
+The <skill> sections are the working standards of this factory. Apply them to the job that follows them. Where the job says otherwise, the job wins.
+
 Say only what you checked. If something could not be verified here, say so plainly.

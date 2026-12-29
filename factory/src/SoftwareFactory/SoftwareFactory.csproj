@@ -8,4 +8,9 @@
     <AssemblyName>factory</AssemblyName>
     <RootNamespace>SoftwareFactory</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- Only for the signal panel; part of the .NET SDK. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <EmbeddedResource Include="panel.html" LogicalName="panel.html" />
+  </ItemGroup>
 </Project>
