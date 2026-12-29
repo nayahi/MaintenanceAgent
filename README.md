@@ -169,7 +169,19 @@ Output includes the raw scan results, AI-generated recommendations, and the path
 This is a DNS-level failure, not an HF API error — it means the app is trying to reach a hostname that no longer resolves. Make sure you're on a build that posts to `https://router.huggingface.co/v1/chat/completions` (HF retired the old per-model `api-inference.huggingface.co/models/{model}/...` endpoint).
 
 **The Hugging Face request times out**
-Each request to Hugging Face has a 90-second limit. If one exceeds it, the app prints a `Hugging Face API error:` line and finishes the run as it does after an HTTP error: the report says `(AI advice unavailable this run: ...)` in place of the advice, the run is still added to `history.jsonl` (if the scan script emitted its `RUN_SUMMARY_JSON` line), and the exit code is 0. The request is not retried and no fallback model is tried. This is separate from the 15-minute limit on the whole run: reaching that one prints `Operation timed out after 15 minutes.`, exits with code 2, and if it is reached before or during the AI request, saves no history entry or report.
+Each request to Hugging Face has a 90-second limit. If one exceeds it, the app prints a `Hugging Face API error:` line and finishes the run as it does after an HTTP error: the report says `(AI advice unavailable this run: ...)` in place of the advice, the run is still added to `history.jsonl` (if the scan script emitted its `RUN_SUMMARY_JSON` line), and the exit code is 0. The request is not retried and no fallback model is tried. This is separate from the [15-minute limit on the whole run](#run-ended-early).
+
+<a id="run-ended-early"></a>
+**`Operation timed out after 15 minutes.` or `Stopped by Ctrl+C.`**
+A run has a 15-minute limit. Reaching it prints the first message and exits with code 2. Pressing Ctrl+C prints the second and exits with code 130. If either happens before or during the AI request, no history entry or report is saved.
+
+In both cases the app stops the programs it started (the scan script and the plugin tasks' commands), along with anything still running under them. It starts no further ones. If it cannot stop a program, it prints `WARNING: could not stop <program>; it, or a program it started, may still be running.` The app does not do this if it is ended another way, such as by closing its window or from Task Manager.
+
+Nothing is undone:
+
+- Files already deleted are not restored.
+- A `--clean` run stopped while clearing the Windows Update download cache can leave the Windows Update service (`wuauserv`) stopped.
+- Docker Desktop, if the docker task has restarted it, is left running. If the run ends after the task closed it and before the restart, it stays closed.
 
 **401/403 from the HF API**
 Your token likely lacks the "Inference Providers" permission. Generate a new fine-grained token at [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens) with that scope explicitly checked.

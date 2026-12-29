@@ -1,0 +1,84 @@
+{
+  "scenarios": [
+    {
+      "id": "H1",
+      "requirementId": "R1, R3, R5, R6, R10",
+      "title": "Ctrl\u002BC on the real program stops a stubborn script and its grandchild, and exits 130",
+      "given": "The built program runs scan-only (no arguments) as a separate process, with HF_API_KEY=dummy-key, MAINTENANCE_REPORT_DIR set to an empty temp directory and MAINTENANCE_PWSH_PATH set to an executable shell stand-in. The stand-in ignores SIGINT and SIGTERM (trap \u0027\u0027 INT TERM), writes its own PID to a file, and starts a second shell. That shell writes its PID and starts a third, long-running process whose PID is also written. Each parent waits for its child, so all three stay connected. No plugin task and no --clean is used.",
+      "when": "All three PID files exist, and SIGINT is sent to the PID of the app only (not to the process group).",
+      "then": "The app exits within 30 seconds with exit code 130. At the moment it has exited, none of the three recorded PIDs is a running process (a zombie awaiting reaping counts as not running). Neither stdout nor stderr contains \u0027Operation timed out after 15 minutes.\u0027. The report directory has no WeeklyAIReport_*.md, and history.jsonl is absent or empty."
+    },
+    {
+      "id": "H2",
+      "requirementId": "R1, R3, R7, R10",
+      "title": "When the run\u0027s time limit fires during the script, the whole process tree is gone before the run returns",
+      "given": "MaintenanceOrchestrator is built as in MaintenanceOrchestratorTests, scan-only. The PowerShell stand-in first prints \u0027C: scan text\u0027 and a valid RUN_SUMMARY_JSON line, then starts a child shell that starts a long-running grandchild. The PIDs of all three are written to files, and every parent waits for its child. The run token comes from a CancellationTokenSource. One recording fake plugin task is registered and the AI is a recording fake. The real 15-minute wait is not exercised: this checks the cancellation that Program.cs turns into the timeout message and exit code 2.",
+      "when": "RunAsync is running, all three PIDs are recorded, and the token source is then cancelled by a short timer (CancelAfter).",
+      "then": "RunAsync ends within 30 seconds by throwing OperationCanceledException (or a subclass), not by returning a number or throwing another exception type. As soon as it has thrown, none of the three PIDs is running (zombies count as not running). The plugin task was run 0 times, the AI received 0 requests, there is no WeeklyAIReport_*.md and history holds 0 records."
+    },
+    {
+      "id": "H3",
+      "requirementId": "R2, R3, R11",
+      "title": "Cancelling a plugin command stops that command and its child, but not a separately launched Docker Desktop",
+      "given": "Harmless shell stand-ins on Linux. \u0027Desktop\u0027 is a long-running process started directly with Process.Start from the test process, as the docker task starts Docker Desktop, and is not awaited. A stand-in for the \u0027docker info\u0027 command starts a long-running child, writes both PIDs to files and waits. The command is run through the helper that plugin tasks use to run commands (ExternalProcessRunner.RunAsync today; it is internal, so use reflection if needed). No real plugin task is run.",
+      "when": "Both command PIDs are recorded and the token given to the helper is cancelled.",
+      "then": "The helper\u0027s task ends within 30 seconds with OperationCanceledException (or a subclass). At that point the command and its child are not running (zombies count as not running), while the Desktop stand-in is still running. The test then kills the Desktop stand-in itself."
+    },
+    {
+      "id": "H4",
+      "requirementId": "R4, R7, R10",
+      "title": "A plugin task that hides the cancellation does not let the next task start",
+      "given": "MaintenanceOrchestrator with a stand-in script that succeeds with a valid RUN_SUMMARY_JSON line, a recording fake AI, and two fake plugin tasks, \u0027first\u0027 and \u0027second\u0027, in that order. Test two variants of \u0027first\u0027, each of which cancels the run token while running: (a) it then returns a successful MaintenanceTaskOutcome, as if its program had ended by itself at the same moment; (b) it then throws InvalidOperationException(\u0022pipe closed\u0022).",
+      "when": "RunAsync is called with the run token, once per variant.",
+      "then": "In both variants RunAsync throws OperationCanceledException (or a subclass). \u0027second\u0027 was run 0 times, the AI received 0 requests, no WeeklyAIReport_*.md exists and history holds 0 records."
+    },
+    {
+      "id": "H5",
+      "requirementId": "R4, R7, R10",
+      "title": "A script that finishes by itself just as the limit is reached still counts as a cancelled run",
+      "given": "MaintenanceOrchestrator with a stand-in script that prints \u0027C: scan text\u0027 and a valid RUN_SUMMARY_JSON line and exits 0, one recording fake plugin task and a recording fake AI. Console.Out is replaced by a writer that cancels the run token when the app writes text containing \u0027C: scan text\u0027, which happens after the script has ended and before any plugin task.",
+      "when": "RunAsync is called with that token.",
+      "then": "RunAsync throws OperationCanceledException (or a subclass) instead of returning 0 or 3. The plugin task was run 0 times, the AI received 0 requests, no WeeklyAIReport_*.md exists and history holds 0 records."
+    },
+    {
+      "id": "H6",
+      "requirementId": "R4",
+      "title": "No program is started once the run is already cancelled",
+      "given": "An executable shell stand-in whose first action is to create a marker file, after which it exits 0. The CancellationToken is already cancelled. Test it through PowerShellRunner.RunScanAsync (scan mode, stand-in as pwshPath) and through the helper plugin tasks use to run commands (ExternalProcessRunner.RunAsync today; internal, so use reflection if needed).",
+      "when": "Each of the two is called with the already cancelled token, and the test then allows 2 seconds for a wrongly started stand-in to leave its marker.",
+      "then": "Both calls end with OperationCanceledException (or a subclass), and the marker file does not exist after either call."
+    },
+    {
+      "id": "H7",
+      "requirementId": "R5, R6, R9, R10",
+      "title": "A leftover process that holds the output pipe open cannot keep the app from exiting after Ctrl\u002BC",
+      "given": "The built program runs scan-only as a separate process, with HF_API_KEY=dummy-key, an empty temp MAINTENANCE_REPORT_DIR and a shell stand-in as MAINTENANCE_PWSH_PATH. The stand-in starts a 120-second sleep through an intermediate shell that exits at once, so the sleep is no longer its descendant but still holds the inherited stdout and stderr. The stand-in then records its own PID and the PID of the sleep, and keeps running in the foreground.",
+      "when": "Both PIDs are recorded and SIGINT is sent to the PID of the app only.",
+      "then": "The app process exits within 30 seconds of the signal with exit code 130, and the stand-in\u0027s own PID is not running (a zombie counts as not running). \u0027Operation timed out after 15 minutes.\u0027 is not printed, and there is no WeeklyAIReport_*.md and no history record. Nothing is asserted about the detached sleep, which the test kills itself. The test must wait for the exit of the app process, not for the end of its output streams."
+    },
+    {
+      "id": "H8",
+      "requirementId": "R8, R9",
+      "title": "A program that cannot be stopped is named on stderr, and the app still exits 130 in time",
+      "given": "The built program runs scan-only as a non-root user, and its MAINTENANCE_PWSH_PATH stand-in is a file named \u0027pwsh\u0027 that replaces itself (exec) with a process running fully as root, so the app gets \u0027permission denied\u0027 when it tries to kill it. For example, use passwordless sudo, or, when the tests run as root, start the app as an unprivileged user and let the stand-in exec a setuid-root copy of setpriv with --reuid=0. The final root process is also a script named \u0027pwsh\u0027 that has no children, records its PID and blocks. The temp directories must be accessible to the unprivileged user. If the environment allows none of this, the scenario is unverifiable, not failed.",
+      "when": "The root process has recorded its PID and is confirmed to be running as root, and SIGINT is sent to the app\u0027s PID.",
+      "then": "The app exits within 30 seconds with exit code 130. Stderr has exactly one line containing \u0027may still be running\u0027 (ignoring case), and that same line names the program: it contains \u0027pwsh\u0027 or \u0027PowerShell\u0027 (ignoring case). \u0027Operation timed out after 15 minutes.\u0027 is not printed. The test then kills the root process itself."
+    },
+    {
+      "id": "H9",
+      "requirementId": "R12",
+      "title": "An uncancelled run leaves background processes alone and treats a task\u0027s own cancellation as an ordinary failure",
+      "given": "MaintenanceOrchestrator with a run token that is never cancelled. The script stand-in starts a 60-second background sleep with stdout and stderr redirected to /dev/null, records its PID, prints \u0027C: scan text\u0027 and a valid RUN_SUMMARY_JSON line, and exits 0. There are two fake plugin tasks in order: \u0027first\u0027 throws TaskCanceledException(\u0022own timeout\u0022) and \u0027second\u0027 returns success with Log \u0027pretended\u0027. The HttpClient has a 2-second Timeout and its fake handler never answers.",
+      "when": "RunAsync is called and completes.",
+      "then": "It returns 0. The background sleep is still running (the test then kills it). Exactly one WeeklyAIReport_*.md exists, and it contains \u0027C: scan text\u0027, \u0027[first] FAILED: own timeout\u0027, \u0027[second] OK: pretended\u0027 and \u0027(AI advice unavailable this run: \u0027. history.jsonl has exactly one record, with Model \u0027none\u0027 and the two plugin categories \u0027first\u0027 and \u0027second\u0027."
+    },
+    {
+      "id": "H10",
+      "requirementId": "R13",
+      "title": "The README explains what stops at the limit or on Ctrl\u002BC and what is not undone",
+      "given": "README.md at the repository root.",
+      "when": "The passage about the 15-minute limit on the whole run is read (the paragraph containing \u0027Operation timed out after 15 minutes.\u0027 and the paragraphs of the same section), ignoring case, line breaks and Markdown marks.",
+      "then": "The passage mentions both the 15-minute limit and Ctrl\u002BC, says that programs started by the app are stopped in both cases, and says that files already deleted are not restored. Equivalent wording is accepted. It still gives the message \u0027Operation timed out after 15 minutes.\u0027 and exit code 2 for the limit."
+    }
+  ]
+}

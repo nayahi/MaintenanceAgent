@@ -1,0 +1,64 @@
+{
+  "approach": "Everything goes through the run\u0027s one cancellation token, and one place starts, awaits and stops programs.\n\n1. Refactor first (no behaviour change). \u0060PowerShellRunner.RunScanAsync\u0060 and \u0060ExternalProcessRunner.RunAsync\u0060 contain the same ProcessStartInfo, capture and wait code. Make \u0060RunScanAsync\u0060 call \u0060ExternalProcessRunner.RunAsync(_pwshPath, args, null, ct)\u0060 and build its \u0060ScanResult\u0060 from the returned exit code, stdout and stderr. The docker and onedrive tasks already use that method.\n\n2. Stopping, in \u0060Services/Tasks/ExternalProcessRunner.cs\u0060:\n- Call \u0060ct.ThrowIfCancellationRequested()\u0060 before \u0060process.Start()\u0060.\n- When \u0060WaitForExitAsync(ct)\u0060 throws OperationCanceledException, call a private \u0060StopAsync(process, fileName)\u0060 and rethrow.\n- Call \u0060ct.ThrowIfCancellationRequested()\u0060 after a normal wait too, so a program that ends at the same moment as the limit still counts as cancelled.\n- \u0060StopAsync\u0060 calls \u0060Kill(entireProcessTree: true)\u0060, then waits at most 10 seconds with a fresh token. It never throws. If the kill reports a failure or the wait runs out, it writes one stderr line that names the program and says it may still be running. The wait also covers the output pipes, so a leftover descendant that holds them is noticed.\n- A run that is not cancelled never reaches \u0060StopAsync\u0060.\n\n3. \u0060Services/MaintenanceOrchestrator.cs\u0060:\n- In \u0060RunTaskSafelyAsync\u0060, the catch first calls \u0060ct.ThrowIfCancellationRequested()\u0060 and only then builds the FAILED outcome. An OperationCanceledException without run cancellation is still a FAILED task.\n- Check the token after each task, so the next one never starts.\n- Check it once more after the AI try/catch, before anything is printed or saved. An HTTP error at the moment of cancellation then cannot save a record. Once saving has begun, the run finishes normally.\n\n4. \u0060Program.cs\u0060:\n- Just before the run, register a \u0060Console.CancelKeyPress\u0060 handler. It always sets \u0060e.Cancel = true\u0060, notes the interruption only if the token is not already cancelled, and cancels the existing 15-minute \u0060cts\u0060. Remove the handler before \u0060cts\u0060 is disposed.\n- The existing OperationCanceledException catch returns 130 with a short \u0027Stopped by Ctrl\u002BC.\u0027 line if interrupted. Otherwise it prints the unchanged timeout message and returns 2.\n\n\u0060DockerCleanupTask\u0060 and \u0060OneDriveFreeUpTask\u0060 need no edits. Docker Desktop is started directly by the app through the shell, not by an awaited command, so stopping \u0060docker info\u0060 does not reach it.\n\n5. Docs: extend the README passage on the 15-minute limit (Troubleshooting, \u0027The Hugging Face request times out\u0027) with R13 and exit code 130. Update the \u0060PowerShellRunner\u0060, \u0060ExternalProcessRunner\u0060 and orchestrator descriptions in CLAUDE.md.\n\nTests go in \u0060MaintenanceOrchestratorTests.cs\u0060, or a new file in the same non-parallel collection because they write stub executables. They use harmless stubs in place of pwsh, scan-only mode and in-memory tasks:\n- A stub starts a child that keeps appending to a heartbeat file. After cancellation the file must stop growing. This covers R1 and R3 on Linux and Windows. It covers R2 only through the shared method.\n- An already cancelled token starts no program.\n- A first fake task cancels and either throws or returns normally; the second must not run and nothing is saved.\n- A task that fails without cancellation is still FAILED and the run continues, also when it throws OperationCanceledException.\n- An AI HTTP error that coincides with cancellation saves nothing.\n- Linux only: an orphaned, short-lived grandchild holds the output pipe. Expect the R8 line, an OperationCanceledException, and an end within 30 seconds.\n- Linux only: run the built program with a stub as MAINTENANCE_PWSH_PATH, send SIGINT to that process, and expect exit code 130, no timeout message, a stopped stub and no saved files.",
+  "design": [
+    {
+      "problem": "PowerShellRunner.RunScanAsync (PowerShellRunner.cs:41-61) and ExternalProcessRunner.RunAsync (ExternalProcessRunner.cs:14-44) hold the same start, capture and wait code. Both abandon the process on cancellation, so the stopping rule would need two homes that must change together.",
+      "pattern": "none (reuse the existing method)",
+      "why": "With PowerShellRunner calling ExternalProcessRunner, the rules for not starting, stopping the tree, waiting and warning live in one method. The public PowerShellRunner can test that method with a stub, so no internals need to be exposed.",
+      "simpler": "Adding a kill to each of the two catch blocks is a smaller diff, but it duplicates the time limit, the warning and the race checks. A process-runner interface or a decorator would be too much: there is one implementation, and it can be tested with real stub programs."
+    },
+    {
+      "problem": "RunTaskSafelyAsync (MaintenanceOrchestrator.cs:140) turns every exception into a FAILED outcome, including cancellation of the run, so the loop goes on to the next task.",
+      "pattern": "none",
+      "why": "The run\u0027s token is the only reliable sign that the run is over, the same rule the AI catch already uses. Checking it in the catch and after each task covers tasks that throw something else or return normally during cancellation.",
+      "simpler": "Letting only OperationCanceledException through would miss a task that returns normally or fails with another exception as the run is cancelled. It would also abort the run for a cancellation that is not the run\u0027s own."
+    },
+    {
+      "problem": "Two causes now end the run through one token, but they need different exit codes and messages (Program.cs:93-104).",
+      "pattern": "none (one flag beside the existing CancellationTokenSource)",
+      "why": "The handler sets the flag only if the token is not yet cancelled, so the first cause decides. Ctrl\u002BC pressed while the app is stopping after the limit still ends with code 2. Everything below Program.cs sees one token and need not know the cause.",
+      "simpler": "A handler that only cancels the token is not enough, because Ctrl\u002BC would print the timeout message. A stop-reason type or a State pattern would be too much for two outcomes decided in one place."
+    }
+  ],
+  "rejected": [
+    "Windows Job Object: it would also catch descendants whose parent has exited and cover a crash of the app. It needs P/Invoke and a separate Linux path, and kill-on-close would also stop programs left running after a normal run, which breaks R12. Crashes are out of scope.",
+    "A central registry of running processes, stopped in Program.cs: this is global mutable state. The app awaits one program at a time, and the method that started it already holds the handle.",
+    "Asking programs to stop gently before killing them: the script runs without a window and has no agreed stop signal, and it could go on deleting during the grace period.",
+    "Registering the kill as a callback on the token: it could race with disposal of the process and run on the Ctrl\u002BC handler thread. The catch around the wait is simpler and in order.",
+    "Moving the 15-minute limit into a setting so the whole path can be tested: the specification excludes making it configurable."
+  ],
+  "risks": [
+    "Nothing was built or run for this plan, and the reported leftover process was not reproduced. The behaviour of Kill(entireProcessTree: true) is from knowledge of .NET, not checked here; the heartbeat tests must confirm it on Linux and Windows.",
+    "The complete 15-minute path (message plus exit code 2) has no automated test, because the limit is fixed in Program.cs. Tests show that cancellation reaches Program.cs as OperationCanceledException; the last step needs review or a manual run with a temporarily shortened limit.",
+    "Ctrl\u002BC on Windows is not covered by an automated test, because the planned test sends SIGINT on Linux only. Check it by hand in a Windows console, with a harmless stub as MAINTENANCE_PWSH_PATH.",
+    "Real Docker, OneDrive and DISM need a manual check on Windows. CLAUDE.md forbids tests that use them.",
+    "A descendant whose parent has already exited cannot be found by the tree kill. If it holds the output pipe, the R8 line appears after 10 seconds; otherwise it goes unnoticed. The specification accepts this limit.",
+    "The kill call itself is synchronous and has no time limit; only the wait after it is bounded to 10 seconds. It is expected to be quick, but R9\u0027s 30 seconds depends on that.",
+    "A program that is already exiting when it is killed may cause a needless \u0027may still be running\u0027 line. The message and exit code do not change.",
+    "Moving PowerShellRunner onto the shared method could change what is captured. The existing orchestrator tests on report, history and warning would show it.",
+    "Ctrl\u002BC no longer ends the app at once, and further presses are ignored while it stops. New code that ignores the token would make the app unresponsive to Ctrl\u002BC.",
+    "The heartbeat and SIGINT tests depend on timing. They should wait for the first heartbeat before cancelling, use generous time limits, and use stubs that end by themselves so a failure leaves nothing running."
+  ],
+  "slices": [
+    {
+      "title": "Stop started programs when the run ends early",
+      "goal": "First make PowerShellRunner use ExternalProcessRunner.RunAsync, with the existing tests still green. Then stop the process tree on cancellation with a bounded wait and a warning line, let run cancellation pass through the task loop and block saving, handle Ctrl\u002BC with exit code 130, add the stub-based tests, and update README.md and CLAUDE.md.",
+      "requirementIds": [
+        "R1",
+        "R2",
+        "R3",
+        "R4",
+        "R5",
+        "R6",
+        "R7",
+        "R8",
+        "R9",
+        "R10",
+        "R11",
+        "R12",
+        "R13"
+      ]
+    }
+  ],
+  "questions": []
+}
