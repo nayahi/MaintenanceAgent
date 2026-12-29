@@ -1,0 +1,39 @@
+{
+  "approach": "Widen the existing catch around the Hugging Face call in MaintenanceOrchestrator.RunAsync (MaintenanceAgent/Services/MaintenanceOrchestrator.cs:89). It becomes \u0060catch (Exception ex) when (ex is HttpRequestException || (ex is OperationCanceledException \u0026\u0026 !ct.IsCancellationRequested))\u0060.\n\nThe body stays as it is, so the stderr line, the placeholder and usedModel = \u0022none\u0022 are built from the unmodified ex.Message. The code after it (stdout, disk warning, history, report, return 0) is shared with the HTTP error path. The filter looks at the run\u0027s own token: if that is cancelled, the exception leaves the orchestrator and Program.cs:100 still prints its message and returns 2. Add a short comment saying that HttpClient reports its own timeout as a cancellation, and that the token tells the two apart. Test the token, not the exception type or an inner TimeoutException.\n\nHuggingFaceClient needs no change. Its only catch is for ModelNotSupportedException, so a timeout in the first, a tool-round or a fallback request leaves GetMaintenanceAdviceAsync at once with no further request. PostAsJsonAsync buffers the response by default, so a slow body should count towards the same timeout (from .NET knowledge, not run). Program.cs is also unchanged. It has no Ctrl\u002BC handler, so default process termination stays (R7).\n\nTests go in tests/MaintenanceAgent.Tests/MaintenanceOrchestratorTests.cs. No refactoring of production code is needed, but extend the test helpers first:\n- FakeAi gets an optional queue of per-request behaviours: answer, tool call, model_not_supported 400, or hang with Task.Delay(Timeout.Infinite, ct). It keeps recording Requests.\n- The run helper accepts an HttpClient timeout, a run token and an optional fake task factory. It captures stdout and stderr with Console.SetOut/SetError and restores them in a finally. This is safe because the collection already disables parallelization. The part that runs the orchestrator is separate from the part that reads the single report, so cancelled runs can assert that no report exists.\n\nTest cases:\n1. A real, short HttpClient.Timeout on the first request: exit code 0; one report with model none; the same non-empty reason in report, stdout, stderr and history; exactly one history entry, including a fake in-memory plugin outcome; raw scan, insights and disk warning present.\n2. The same timeout with no RUN_SUMMARY_JSON: report written, no history entry.\n3. Timeout after a tool call, and timeout on a fallback model: placeholder, and exactly two requests sent.\n4. Run token cancelled before the AI request, and while one hangs: ThrowsAnyAsync\u003COperationCanceledException\u003E, no report, no history entry. For the \u0027before\u0027 case, cancel from the fake plugin task so that the scan has already finished.\n5. The fake waits for the request timeout to fire, then cancels the run token before rethrowing: the run still stops.\n6. Regressions: the HTTP error test also checks model none and the history entry; a network HttpRequestException gives the placeholder; a successful fallback records the name of the model that answered.\n\nUpdate the CLAUDE.md paragraph on the orchestrator (line 61): add request timeouts to its list of AI failures and state that cancelling the run\u0027s token must still propagate. A search of README.md found no text about this behaviour, so it needs no change.",
+  "rejected": [
+    "Catch every OperationCanceledException or TaskCanceledException without checking the token: the 15-minute limit would then be turned into placeholder advice, which breaks R6.",
+    "Recognise the timeout by an inner TimeoutException: this relies on how HttpClient wraps its exception, and it would still save a report if the run had also been cancelled by then. The run\u0027s token answers the actual question directly.",
+    "Translate the timeout into HttpRequestException inside HuggingFaceClient: it needs an extra catch and wrapper, and the orchestrator would still need its own check for a run cancelled while the timeout is being handled.",
+    "Add a second catch block for the timeout in the orchestrator: it duplicates the stderr and placeholder lines, which could then drift apart.",
+    "Disable HttpClient.Timeout and use a linked CancellationTokenSource per request: more code and a changed timeout mechanism, with no benefit here.",
+    "Catch all exceptions from the AI call: it would also cover cases the specification leaves out, such as a success response with invalid JSON.",
+    "Test the 90-second and 15-minute limits through Program.cs: too slow, and those limits are not configurable by design."
+  ],
+  "risks": [
+    "The overall limit could be swallowed if the filter is wrong or later removed. The tests that cancel the run token before, during and just after a request timeout would fail, because a report would exist and no exception would be thrown.",
+    "If the overall limit fires after the filter has run but before the report is written, the run still finishes normally. The history and report steps take no token, so this is the same as after an HTTP error today.",
+    "Timeout tests use real time. A very short HttpClient.Timeout could expire on a request that should answer at once, on a slow CI machine. Use about 2 seconds, not milliseconds; the request count assertions would show the problem.",
+    "Capturing Console output is process-wide. The writers must be restored in a finally, and the tests must stay in the existing non-parallel collection, or other tests could lose output.",
+    "The timeout message comes from .NET, so tests must not assert its exact wording. They should extract the reason and check that it is non-empty and identical in all four places.",
+    "Plugin tests must use an in-memory fake task only. CLAUDE.md forbids running a real plugin task or --clean in tests.",
+    "Ctrl\u002BC (R7) and the app\u0027s exit code 2 after 15 minutes are not covered by an automated test. The plan leaves Program.cs unchanged, and a search found no CancelKeyPress or PosixSignal handler in the app. Review should confirm that Program.cs is untouched.",
+    "Nothing was built or run while planning. The statements about HttpClient behaviour come from general .NET knowledge, and the tests with a real HttpClient.Timeout are there to confirm them."
+  ],
+  "slices": [
+    {
+      "title": "Treat an AI request timeout like any other failed AI request",
+      "goal": "Widen the orchestrator\u0027s catch with a filter on the run\u0027s token, so that a request timeout gives the placeholder, history entry, report and exit code 0 while a cancelled run still stops. Extend the orchestrator test helpers, add the timeout, cancellation and regression tests, and update the CLAUDE.md paragraph. R7 is met by leaving Program.cs unchanged and is not tested automatically.",
+      "requirementIds": [
+        "R1",
+        "R2",
+        "R3",
+        "R4",
+        "R5",
+        "R6",
+        "R7",
+        "R8"
+      ]
+    }
+  ],
+  "questions": []
+}
