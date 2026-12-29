@@ -234,6 +234,78 @@ public sealed class MaintenanceOrchestratorTests : IDisposable
         AssertNothingWasSaved();
     }
 
+    [Fact]
+    public async Task A_run_cancelled_as_the_AI_answers_with_an_error_stops()
+    {
+        using var run = new CancellationTokenSource();
+        // Cancelled while the reply is being received, too late for HttpClient to report it itself.
+        _ai.Replies.Enqueue(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.PaymentRequired)
+        {
+            Content = new CancellingContent(run)
+        }));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => RunOrchestratorAsync(Summary(freeGB: 50), ct: run.Token));
+
+        AssertNothingWasSaved();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_run_cancelled_during_a_task_starts_no_further_task(bool taskThrows)
+    {
+        using var run = new CancellationTokenSource();
+        var nextRan = false;
+        var tasks = new TaskList(
+            new FakeTask("cancelled", () =>
+            {
+                run.Cancel();
+                if (taskThrows)
+                    throw new InvalidOperationException("broke while stopping");
+            }),
+            new FakeTask("next", () => nextRan = true));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => RunOrchestratorAsync(Summary(freeGB: 50), tasks: tasks, ct: run.Token));
+
+        Assert.False(nextRan);
+        AssertNothingWasSaved();
+    }
+
+    [Fact]
+    public async Task A_run_cancelled_after_the_scan_starts_no_task()
+    {
+        using var run = new CancellationTokenSource();
+        var ran = false;
+        var tasks = new TaskList(new FakeTask("never", () => ran = true)) { OnCreate = run.Cancel };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => RunOrchestratorAsync(Summary(freeGB: 50), tasks: tasks, ct: run.Token));
+
+        Assert.False(ran);
+        AssertNothingWasSaved();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_failed_task_is_reported_and_the_run_continues(bool cancellationOfItsOwn)
+    {
+        var tasks = new TaskList(
+            new FakeTask("broken", () => throw (cancellationOfItsOwn
+                ? new OperationCanceledException("gave up")
+                : new InvalidOperationException("gave up"))),
+            new FakeTask("next", () => { }));
+
+        var (exitCode, report) = await RunAsync(Summary(freeGB: 50), tasks: tasks);
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains("[broken] FAILED: gave up", report);
+        Assert.Contains("[next] OK", report);
+        Assert.Single(History().LoadAll());
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -370,6 +442,45 @@ public sealed class MaintenanceOrchestratorTests : IDisposable
         {
             onRun?.Invoke();
             return Task.FromResult(new MaintenanceTaskOutcome(Name, "Plugin", 5, 3, Success: true, Log: "pretended"));
+        }
+    }
+
+    private sealed class CancellingContent(CancellationTokenSource run) : HttpContent
+    {
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+        {
+            run.Cancel();
+            return Task.CompletedTask;
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
+
+    private sealed class TaskList(params IMaintenanceTask[] tasks) : IMaintenanceTaskFactory
+    {
+        public Action? OnCreate { get; init; }
+
+        public IEnumerable<IMaintenanceTask> CreateTasks(MaintenanceRunOptions options)
+        {
+            OnCreate?.Invoke();
+            return tasks;
+        }
+    }
+
+    private sealed class FakeTask(string name, Action onRun) : IMaintenanceTask
+    {
+        public string Name => name;
+        public string Description => "Does nothing to the machine.";
+        public bool IsOptIn => true;
+
+        public Task<MaintenanceTaskOutcome> RunAsync(MaintenanceTaskContext context, CancellationToken ct)
+        {
+            onRun();
+            return Task.FromResult(new MaintenanceTaskOutcome(Name, "Plugin", 0, null, Success: true));
         }
     }
 

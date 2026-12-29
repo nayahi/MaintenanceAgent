@@ -92,10 +92,27 @@ Log($"Model: {model}");
 
 using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(15));
 
+// Ctrl+C cancels the run as the limit does, so that started programs are stopped before the app
+// exits. Whichever comes first decides how the run ends; further presses change nothing.
+var interrupted = false;
+ConsoleCancelEventHandler onCtrlC = (_, e) =>
+{
+    e.Cancel = true;
+    if (cts.IsCancellationRequested) return;
+    interrupted = true;
+    cts.Cancel();
+};
+Console.CancelKeyPress += onCtrlC;
+
 try
 {
     var orchestrator = provider.GetRequiredService<MaintenanceOrchestrator>();
     return await orchestrator.RunAsync(options, cts.Token);
+}
+catch (OperationCanceledException) when (interrupted)
+{
+    Console.Error.WriteLine("Stopped by Ctrl+C.");
+    return 130;
 }
 catch (OperationCanceledException)
 {
@@ -112,6 +129,10 @@ catch (Exception ex)
 {
     Console.Error.WriteLine($"Unexpected error: {ex.Message}");
     return 3;
+}
+finally
+{
+    Console.CancelKeyPress -= onCtrlC;
 }
 
 static void Log(string message) =>
