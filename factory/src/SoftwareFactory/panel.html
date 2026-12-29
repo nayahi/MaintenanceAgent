@@ -43,6 +43,10 @@
   .controls label { display: grid; font-size: 14px; color: var(--soft); } .controls select { color: var(--ink); font-size: 16px; }
   .time td { padding: 7px 8px 7px 0; } .time td:nth-child(2) { width: 34%; } .time .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; width: 1%; }
   .time i { display: block; height: 8px; margin-top: 8px; background: var(--ink); min-width: 2px; } .time tr.now i { background: var(--accent); width: 100%; } .time tr.code td { color: var(--soft); border-top: 0; padding-top: 0; font-size: 14px; }
+  .phases { display: flex; gap: 2px; height: 14px; margin: 12px 0 6px; } .phases i { min-width: 2px; } .key { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 12px; font-size: 14px; }
+  .key i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; } .think { background: var(--ink); } .make { background: var(--accent); } .prove { background: light-dark(#8f867a, #7d756a); }
+  footer { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 32px; font-size: 14px; color: var(--soft); } kbd { font: inherit; border: 1px solid var(--line); border-radius: 3px; padding: 0 6px; background: var(--panel); color: var(--ink); }
+  @media (hover: none) { footer .keys { display: none; } }
   dl { margin: 0; } dt { font-weight: 600; padding-top: 10px; border-top: 1px solid var(--line); } dd { margin: 2px 0 10px; }
   details { margin-top: 24px; } summary { cursor: pointer; font-weight: 600; } pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 14px; margin: 6px 0 0; }
   @media (max-width: 900px) { .board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -61,6 +65,7 @@
   <div class="bar"><p id="counts"></p><div class="views" role="group" aria-label="View"><button data-view="board">Board</button><button data-view="list">List</button></div></div>
   <p id="status" role="status"></p>
   <div id="lists"></div>
+  <footer><span id="live"></span><span class="keys"><kbd>J</kbd> <kbd>K</kbd> down and up</span><span class="keys"><kbd>H</kbd> <kbd>L</kbd> other column</span><span class="keys"><kbd>Enter</kbd> open</span><span class="keys"><kbd>Esc</kbd> close</span></footer>
 </main>
 <dialog id="drawer" aria-labelledby="drawer-title"></dialog>
 <script>
@@ -70,6 +75,8 @@
   const names = { triage: "Triage", wayfind: "Mapping", route: "Route", spec: "Specification", decide: "Decision", appeal: "Appeal", holdout: "Hidden exam written", plan: "Plan", build: "Build",
     gates: "Checks", docs: "Documentation", verify: "Exam", exam: "Exam result", review: "Review", review2: "Second review", risk: "Risk" };
   const steps = ["triage", "spec", "holdout", "plan", "build", "docs", "verify", "review"];
+  // The three questions a person asks of a run: how long did it think, make and prove?
+  const phases = [["think", "Understand and plan", ["triage", "wayfind", "route", "spec", "decide", "appeal", "holdout", "plan"]], ["make", "Build", ["build", "docs"]], ["prove", "Exam and review", ["verify", "review", "review2"]]];
   const moves = { inbox: [["Skip rating", "ready"]], ready: [["Rate again", "inbox"], ["Park", "parked"]], building: [], parked: [], done: [] };
 
   const say = text => { $("status").textContent = text; };
@@ -188,6 +195,10 @@
     box.append(make("h3", run ? `Running for ${span(since(run.startedAt))}, ${money(run.costUsd)} so far` : `${past.outcome === "done" ? "Built" : "Last run"} in ${Math.round(past.minutes)} min for ${money(past.costUsd)}`));
     if (!run && past.detail) box.append(make("p", past.detail, { style: "margin:0 0 8px" }));
     if (run) box.append(make("p", "Results of single steps appear when the run ends, because the builder must not learn what the exam checks.", { className: "small soft", style: "margin:0 0 8px" }));
+    const steps = [...past.events, ...(run?.stage ? [{ stage: run.stage, seconds: since(run.since) }] : [])].filter(e => e.seconds > 0);
+    const phaseOf = stage => phases.find(([, , stages]) => stages.includes(stage))?.[0] ?? "think";
+    box.append(make("div", undefined, { className: "phases", ariaHidden: "true" }, ...steps.map(e => make("i", undefined, { className: phaseOf(e.stage), style: `flex:${e.seconds}`, title: names[e.stage] ?? e.stage }))),
+      make("p", undefined, { className: "key" }, ...phases.map(([kind, label]) => make("span", undefined, {}, make("i", undefined, { className: kind }), `${label} ${span(steps.filter(e => phaseOf(e.stage) === kind).reduce((sum, e) => sum + e.seconds, 0))}`))));
     box.append(make("table", undefined, { className: "time" }, body));
     return box;
   };
@@ -233,7 +244,9 @@
   const redraw = () => { if (document.activeElement?.tagName !== "SELECT") draw(); };
   const watch = async () => {
     if (document.hidden) return;
-    const before = live; live = await send("/api/live");
+    const before = live;
+    try { live = await send("/api/live"); $("live").textContent = "Live"; }
+    catch { $("live").textContent = "Not live. Is the panel still running?"; return; }
     if (!board || !before.length && !live.length) return;
     redraw();
     const signal = board.signals.find(s => s.id === open);
@@ -251,9 +264,20 @@
     finally { e.target.disabled = false; }
   };
   for (const b of document.querySelectorAll("[data-view]")) b.onclick = () => { history.replaceState(null, "", b.dataset.view === "list" ? "#list" : location.pathname); draw(); };
+  // The keys of vi. In the list there is one column, so H and L do nothing there.
+  addEventListener("keydown", e => {
+    const step = { j: [0, 1], k: [0, -1], h: [-1, 0], l: [1, 0] }[e.key.toLowerCase()];
+    if (!step || e.ctrlKey || e.metaKey || e.altKey || $("drawer").open || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    const groups = (view() === "board" ? [...document.querySelectorAll(".column")] : [$("lists")]).map(g => [...g.querySelectorAll("[data-key]")]).filter(g => g.length);
+    if (!groups.length) return;
+    const from = groups.findIndex(g => g.includes(document.activeElement)), at = groups[from]?.indexOf(document.activeElement) ?? 0;
+    const clamp = (n, list) => Math.min(Math.max(n, 0), list.length - 1), group = from < 0 ? groups[0] : groups[clamp(from + step[0], groups)];
+    group[from < 0 ? 0 : clamp(at + step[1], group)].focus();
+    e.preventDefault();
+  });
   addEventListener("hashchange", draw);
   const quietly = work => () => work().catch(e => say(e.message));
   setInterval(quietly(watch), 3000); setInterval(quietly(async () => { if (!document.hidden) await load(); }), 60000);
-  quietly(async () => { live = await send("/api/live"); await load(); })();
+  quietly(async () => { await watch(); await load(); })();
 }
 </script>
