@@ -77,10 +77,15 @@ if (args.Contains("--list-tasks", StringComparer.OrdinalIgnoreCase))
     return 0;
 }
 
-// Typo protection: warn about any --task name that doesn't match a registered task.
+// Typo protection: refuse to start on a --task with a missing or unknown name.
 var registeredNames = provider.GetServices<IMaintenanceTask>().Select(t => t.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-foreach (var requested in options.RequestedTaskNames.Where(n => !registeredNames.Contains(n)))
-    Console.Error.WriteLine($"WARNING: --task '{requested}' does not match any registered task. Run --list-tasks to see available names.");
+var taskErrors = CliArgs.FindTaskErrors(args, registeredNames);
+if (taskErrors.Count > 0)
+{
+    foreach (var error in taskErrors)
+        Console.Error.WriteLine(error);
+    return 1;
+}
 
 Log($"MaintenanceAgent starting");
 Log($"Mode:  {(options.CleanMode ? "CLEAN (will delete files)" : "SCAN ONLY (read-only)")}");
