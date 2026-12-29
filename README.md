@@ -134,21 +134,6 @@ dotnet run --project MaintenanceAgent
 
 Output includes the raw scan results, AI-generated recommendations, and the path to the saved Markdown report.
 
-### Plugin tasks
-
-Some cleanup tasks are built into the app and run only when you ask for them:
-
-```powershell
-# List the available tasks and exit
-dotnet run --project MaintenanceAgent -- --list-tasks
-```
-
-Run one with `--task <name>`, repeating the option to run several. `--deep-clean` runs all of them, in clean mode.
-
-**A named task makes its changes even without `--clean`.** For example, `--task docker` prunes Docker (stopped containers, unused images and volumes) and restarts Docker Desktop.
-
-If `--task` has no name after it, or names a task that doesn't exist, the app prints an error and exits with code 1 without scanning or running anything. With `--list-tasks` on the same command line, it just lists the tasks.
-
 ## Troubleshooting
 
 **`Hugging Face API error: The requested name is valid, but no data of the requested type was found.`**
