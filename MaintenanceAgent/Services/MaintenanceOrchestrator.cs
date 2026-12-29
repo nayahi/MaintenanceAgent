@@ -57,6 +57,7 @@ public sealed class MaintenanceOrchestrator
         var outcomes = new List<MaintenanceTaskOutcome>();
         foreach (var task in _taskFactory.CreateTasks(options))
         {
+            ct.ThrowIfCancellationRequested();
             _log($"Running plugin task: {task.Name}...");
             outcomes.Add(await RunTaskSafelyAsync(task, ct));
         }
@@ -101,6 +102,10 @@ public sealed class MaintenanceOrchestrator
             usedModel = "none";
         }
 
+        // Nothing is saved for a cancelled run, even if the AI had answered by then. From here on
+        // the run finishes.
+        ct.ThrowIfCancellationRequested();
+
         Console.WriteLine();
         Console.WriteLine("══ AI RECOMMENDATIONS ══════════════════════════════════════════");
         Console.WriteLine(advice);
@@ -139,6 +144,8 @@ public sealed class MaintenanceOrchestrator
         }
         catch (Exception ex)
         {
+            // Whatever a task throws once the run is cancelled, it is the run that ends.
+            ct.ThrowIfCancellationRequested();
             return new MaintenanceTaskOutcome(task.Name, "Plugin", 0, null, Success: false, ErrorMessage: ex.Message);
         }
     }
