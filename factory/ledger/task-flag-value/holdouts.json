@@ -1,0 +1,84 @@
+{
+  "scenarios": [
+    {
+      "id": "H1",
+      "requirementId": "R1",
+      "title": "--task followed by another flag, or last on the line, gives the missing-value error and exit 1",
+      "given": "The built MaintenanceAgent program run as a child process, arguments passed through ProcessStartInfo.ArgumentList. Environment: HF_API_KEY=dummy, MAINTENANCE_REPORT_DIR=a fresh temp directory, MAINTENANCE_PWSH_PATH=an executable stub shell script that appends its arguments to a marker file, prints nothing and exits 0.",
+      "when": "It is run once for each argument list: [--task]; [--clean, --task]; [--task, --clean]; [--task, --deep-clean]; [--task, --not-a-flag]; [--task, docker, --task]",
+      "then": "Every run exits with code 1, and stderr contains the exact line \u0060ERROR: --task needs a task name. Run --list-tasks to see available names.\u0060 The marker file does not exist after any run."
+    },
+    {
+      "id": "H2",
+      "requirementId": "R1",
+      "title": "Empty, whitespace-only and doubled --task values count as missing, even beside a valid task",
+      "given": "The same child-process setup as H1: HF_API_KEY=dummy, fresh temp MAINTENANCE_REPORT_DIR, MAINTENANCE_PWSH_PATH=recording stub that prints nothing. Arguments go through ProcessStartInfo.ArgumentList so that empty strings survive.",
+      "when": "It is run once for each argument list: [--task, \u0022\u0022] (empty string); [--task, \u0022   \u0022] (three spaces); [--task, \u0022\u0022, --clean]; [--task, --task, docker]; [--task, docker, --task, \u0022\u0022]",
+      "then": "Every run exits with code 1, and stderr contains the exact line \u0060ERROR: --task needs a task name. Run --list-tasks to see available names.\u0060 The marker file does not exist after any run."
+    },
+    {
+      "id": "H3",
+      "requirementId": "R2",
+      "title": "Each unknown task name is reported as typed, as an error and not a warning",
+      "given": "The same child-process setup as H1: HF_API_KEY=dummy, fresh temp MAINTENANCE_REPORT_DIR, MAINTENANCE_PWSH_PATH=recording stub that prints nothing.",
+      "when": "It is run with (a) [--task, DokCer] and, separately, (b) [--task, dokcer, --task, docker, --task, onedrvie]",
+      "then": "Both runs exit with code 1. In (a) stderr contains the exact line \u0060ERROR: --task \u0027DokCer\u0027 does not match any registered task. Run --list-tasks to see available names.\u0060 In (b) stderr contains that same line form once for \u0027dokcer\u0027 and once for \u0027onedrvie\u0027, and has no such line for \u0027docker\u0027. Neither stderr contains \u0060WARNING:\u0060. The marker file does not exist after either run."
+    },
+    {
+      "id": "H4",
+      "requirementId": "R3",
+      "title": "Nothing starts when a faulty --task is combined with clean flags or a valid task",
+      "given": "The built program run as a child process with HF_API_KEY=dummy, MAINTENANCE_REPORT_DIR=a fresh empty temp directory, and MAINTENANCE_PWSH_PATH=an executable stub that appends its arguments to a marker file outside the report directory, prints nothing and exits 0.",
+      "when": "It is run once for each argument list: [--clean, --task, dokcer]; [--deep-clean, --task]; [--task, docker, --task, dokcer]; [--deep-clean, --task, dokcer]",
+      "then": "Every run exits with code 1. The marker file does not exist, so PowerShell was never launched. Stdout contains none of \u0060MaintenanceAgent starting\u0060, \u0060Running PS7 maintenance scan script\u0060, \u0060Running plugin task\u0060 or \u0060Sending scan to Hugging Face\u0060. The report directory contains no files (no history.jsonl and no .md report)."
+    },
+    {
+      "id": "H5",
+      "requirementId": "R4",
+      "title": "A missing value and an unknown name on one line still stop the program",
+      "given": "The same child-process setup as H1: HF_API_KEY=dummy, fresh temp MAINTENANCE_REPORT_DIR, MAINTENANCE_PWSH_PATH=recording stub that prints nothing.",
+      "when": "It is run with [--task, dokcer, --task] and, separately, with [--task, --clean, --task, dokcer]",
+      "then": "Both runs exit with code 1. Stderr contains at least one of these lines (both is also acceptable): \u0060ERROR: --task needs a task name. Run --list-tasks to see available names.\u0060 or \u0060ERROR: --task \u0027dokcer\u0027 does not match any registered task. Run --list-tasks to see available names.\u0060 The marker file does not exist after either run."
+    },
+    {
+      "id": "H6",
+      "requirementId": "R5",
+      "title": "--task is recognised in any letter case when its value is faulty",
+      "given": "The same child-process setup as H1: HF_API_KEY=dummy, fresh temp MAINTENANCE_REPORT_DIR, MAINTENANCE_PWSH_PATH=recording stub that prints nothing.",
+      "when": "It is run once for each argument list: (a) [--TASK, --clean]; (b) [--clean, --Task]; (c) [--task, --TASK, docker]; (d) [--TASK, dokcer]",
+      "then": "All four runs exit with code 1 and the marker file does not exist. For (a), (b) and (c) stderr contains \u0060ERROR: --task needs a task name. Run --list-tasks to see available names.\u0060 For (d) stderr contains \u0060ERROR: --task \u0027dokcer\u0027 does not match any registered task. Run --list-tasks to see available names.\u0060"
+    },
+    {
+      "id": "H7",
+      "requirementId": "R6",
+      "title": "Valid task command lines still reach the scan step in the right mode, with no --task error",
+      "given": "The built program run as a child process with HF_API_KEY=dummy, a fresh temp MAINTENANCE_REPORT_DIR, and MAINTENANCE_PWSH_PATH=an executable stub that appends its arguments to a fresh marker file, prints nothing and exits 0. Because the stub prints nothing, the program stops with its existing \u0060ERROR: No output from the scan script\u0060 message and exit code 3 before any plugin task or network call.",
+      "when": "It is run once for each argument list: (a) [--task, docker]; (b) [--task, DOCKER]; (c) [--task, docker, --task, onedrive]; (d) [--task, docker, --clean]; (e) [--clean, --task, docker]",
+      "then": "Every run exits with code 3, stdout contains \u0060MaintenanceAgent starting\u0060, the marker file shows the stub was launched exactly once, and stderr contains neither \u0060--task needs a task name\u0060 nor \u0060does not match any registered task\u0060. For (a), (b) and (c) stdout contains \u0060SCAN ONLY (read-only)\u0060 and the recorded arguments do not contain \u0060-Clean\u0060. For (d) and (e) stdout contains \u0060CLEAN (will delete files)\u0060 and the recorded arguments contain \u0060-Clean -SkipDiskOptimize\u0060."
+    },
+    {
+      "id": "H8",
+      "requirementId": "R7",
+      "title": "Parsing and task selection are unchanged for valid lines, with and without --task",
+      "given": "The existing public API: CliArgs.Parse(string[]) returning MaintenanceRunOptions, and a MaintenanceTaskFactory built with two fake IMaintenanceTask objects named \u0060docker\u0060 and \u0060onedrive\u0060, both with IsOptIn=true. The fakes are never run.",
+      "when": "Each argument list is parsed and the resulting options are passed to CreateTasks: (a) []; (b) [--clean]; (c) [--deep-clean]; (d) [--task, docker]; (e) [--task, DOCKER]; (f) [--task, docker, --task, onedrive]; (g) [--clean, --task, docker]; (h) [--task, docker, --clean]",
+      "then": "CleanMode and selected task names are: (a) false, none; (b) true, none; (c) true, docker and onedrive; (d) false, docker only; (e) false, docker only; (f) false, docker and onedrive; (g) true, docker only; (h) true, docker only."
+    },
+    {
+      "id": "H9",
+      "requirementId": "R8",
+      "title": "--list-tasks wins over any faulty --task",
+      "given": "The same child-process setup as H1: HF_API_KEY=dummy, fresh temp MAINTENANCE_REPORT_DIR, MAINTENANCE_PWSH_PATH=recording stub that prints nothing.",
+      "when": "It is run once for each argument list: [--list-tasks]; [--task, --list-tasks]; [--list-tasks, --task]; [--list-tasks, --task, dokcer]; [--task, dokcer, --LIST-TASKS]",
+      "then": "Every run exits with code 0. Stdout contains the task list, with one line for \u0060docker\u0060 and one for \u0060onedrive\u0060, each containing \u0060(opt-in: True)\u0060. Stdout does not contain \u0060MaintenanceAgent starting\u0060, and the marker file does not exist."
+    },
+    {
+      "id": "H10",
+      "requirementId": "R9",
+      "title": "A missing HF_API_KEY keeps its own message and exit code, whatever --task says",
+      "given": "The built program run as a child process with HF_API_KEY removed from the environment, a fresh temp MAINTENANCE_REPORT_DIR, and MAINTENANCE_PWSH_PATH=the recording stub.",
+      "when": "It is run once for each argument list: []; [--task, docker]; [--task]; [--task, --clean]; [--task, dokcer]",
+      "then": "Every run exits with code 1, stderr contains the exact line \u0060ERROR: Environment variable \u0027HF_API_KEY\u0027 is not set.\u0060, and the marker file does not exist. The presence or absence of an additional --task error line is not checked."
+    }
+  ]
+}

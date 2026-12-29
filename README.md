@@ -130,7 +130,17 @@ dotnet run --project MaintenanceAgent
 # purpose so a casual copy-paste of this block never deletes anything by accident.
 # Uncomment (drop the leading '#') whenever you actually want to free space:
 # dotnet run --project MaintenanceAgent -- --clean
+
+# List the plugin task names and descriptions, then exit
+dotnet run --project MaintenanceAgent -- --list-tasks
+
+# Run a plugin task. It acts even without --clean, so these are commented out too:
+# the docker task removes unused images and volumes and restarts Docker Desktop.
+# dotnet run --project MaintenanceAgent -- --task docker
+# dotnet run --project MaintenanceAgent -- --task onedrive
 ```
+
+`--task` needs a task name from `--list-tasks` (letter case doesn't matter); repeat it to run more than one. If the name is missing (nothing after `--task`, a blank value, or another `--` flag) or matches no task, the app prints an `ERROR:` line and exits with code 1 before any scan, cleaning or task starts, even if the command line also has `--clean` or `--deep-clean`. `--list-tasks` still lists the tasks in that case.
 
 Output includes the raw scan results, AI-generated recommendations, and the path to the saved Markdown report.
 
