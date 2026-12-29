@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace SoftwareFactory;
 
 public enum Outcome { Done, Parked, Rejected, Split }
-public sealed record RunResult(Outcome Outcome, string Detail, string? Branch, string? Commit, RunRecord Record, IReadOnlyList<ChildItem> Children);
+public sealed record RunResult(Outcome Outcome, string Detail, string? Branch, string? Commit, Ledger Ledger, RunRecord Record, IReadOnlyList<ChildItem> Children);
 
 /// <summary>
 /// One item, from intent to a reviewed commit: triage, spec, hidden scenarios, plan, build, docs, exam, review.
@@ -227,6 +227,7 @@ public sealed class Pipeline(Policy policy, PromptBook prompts, IAgent agent, IP
                 Values(("destination", map.Destination), ("outOfScope", string.Join('\n', map.OutOfScope))), _ct);
             if (route.Items.Count == 0) throw new ParkException("Mapping the idea produced nothing to build.");
             _ledger.Documents["map.json"] = JsonSerializer.Serialize(map, Json.Options);
+            _ledger.Documents["route.json"] = JsonSerializer.Serialize(route, Json.Options);
             return Close(Outcome.Split, $"Destination: {map.Destination}") with { Children = route.Items };
         }
 
@@ -248,7 +249,7 @@ public sealed class Pipeline(Policy policy, PromptBook prompts, IAgent agent, IP
         }
 
         public RunResult Close(Outcome outcome, string detail) =>
-            new(outcome, detail, _branch, null, _ledger.Close(outcome.ToString().ToLowerInvariant(), detail, _risk, _failures), []);
+            new(outcome, detail, _branch, null, _ledger, _ledger.Close(outcome.ToString().ToLowerInvariant(), detail, _risk, _failures), []);
 
         public async Task CleanUpAsync()
         {

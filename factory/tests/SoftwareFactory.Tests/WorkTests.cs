@@ -161,10 +161,12 @@ public class WorkTests : IDisposable
         shop.Agent.On("triage", new Triage(TriageVerdict.Wayfind, "vague", Risk.Low, []))
             .On("wayfind", new WayMap("There", [], []))
             .On("route", new Route([new("First", "b1"), new("Second", "b2")]));
-        using (shop) await app.WorkAsync(default);
+        using var _ = shop;
+        await app.WorkAsync(default);
 
         Assert.Equal(3, _github.Issues.Count);
         Assert.All(_github.Issues, i => Assert.Equal("closed", i.State));
+        Assert.Single(shop.UnfinishedFiles, f => Path.GetFileName(f) == "route.json");
     }
 
     [Fact]

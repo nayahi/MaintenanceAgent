@@ -69,7 +69,7 @@ public sealed class App(Policy policy, PromptBook prompts, IAgent agent, IProces
                 }
                 else (landed, detail) = (false, problem);
             }
-            if (result.Outcome != Outcome.Done) Keep(item, result.Record);
+            if (result.Outcome != Outcome.Done) Keep(item, result);
             if (!landed && result.Outcome == Outcome.Parked || result.Outcome == Outcome.Done && !landed) unfinished++;
             log($"[{item.Id}] {result.Outcome}: {detail}{(result.Branch is null ? "" : $" Branch {result.Branch}.")}");
         }
@@ -129,6 +129,7 @@ public sealed class App(Policy policy, PromptBook prompts, IAgent agent, IProces
                 await github.CloseAsync(issue.Number, completed: false);
                 return;
             case Outcome.Split:
+                Keep(item, result);
                 foreach (var child in result.Children)
                     await github.OpenIssueAsync(child.Title, $"{child.Body}\n\nPart of #{issue.Number}.\n{FromMap}", GitHub.Ready);
                 await github.CommentAsync(issue.Number, report);
@@ -136,7 +137,7 @@ public sealed class App(Policy policy, PromptBook prompts, IAgent agent, IProces
                 await github.CloseAsync(issue.Number, completed: true);
                 return;
             case Outcome.Parked:
-                Keep(item, result.Record);
+                Keep(item, result);
                 await github.CommentAsync(issue.Number, report);
                 await github.MoveAsync(issue.Number, GitHub.Building, GitHub.Parked);
                 return;
@@ -191,8 +192,8 @@ public sealed class App(Policy policy, PromptBook prompts, IAgent agent, IProces
         return 0;
     }
 
-    private void Keep(WorkItem item, RunRecord record) =>
-        new Ledger(item, _ => { }).Write(Path.Combine(_parked, $"{item.Id}-{record.StartedAt:yyyyMMddHHmmss}"), record);
+    private void Keep(WorkItem item, RunResult result) =>
+        result.Ledger.Write(Path.Combine(_parked, $"{item.Id}-{result.Record.StartedAt:yyyyMMddHHmmss}"), result.Record);
 
     private static WorkItem ReadIntent(string file)
     {

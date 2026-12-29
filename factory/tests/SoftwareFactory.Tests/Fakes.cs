@@ -90,6 +90,8 @@ internal sealed class Workshop : IDisposable
     public static Ruling Rule(string choice, double confidence = 0.9, bool reversible = true, string hardStop = "none") =>
         new(1, choice, "because", confidence, reversible, hardStop, "few");
 
+    public string[] UnfinishedFiles => Directory.GetFiles(Path.Combine(Root, ".factory", "unfinished"), "*", SearchOption.AllDirectories);
+
     public Task<RunResult> RunAsync(WorkItem? item = null) =>
         new Pipeline(Policy, new PromptBook(Path.Combine(FactoryHome, "prompts")), Agent, Processes, Root, _ => { }).RunAsync(item ?? Item);
 
