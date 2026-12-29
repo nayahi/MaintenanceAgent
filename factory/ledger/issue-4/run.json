@@ -1,0 +1,129 @@
+{
+  "id": "issue-4",
+  "title": "A slow AI answer loses the whole report",
+  "startedAt": "2026-12-29T02:05:51.9311791+00:00",
+  "outcome": "done",
+  "detail": "Gates and review passed. 10 of 10 hidden scenarios were proven by a test the factory ran itself.",
+  "risk": "medium",
+  "failures": 0,
+  "costUsd": 3.54351529999999997,
+  "minutes": 9.3,
+  "events": [
+    {
+      "stage": "triage",
+      "actor": "sonnet",
+      "outcome": "answered",
+      "costUsd": 0.10773260000000001,
+      "seconds": 10.3
+    },
+    {
+      "stage": "triage",
+      "actor": "code",
+      "outcome": "Build, risk Medium",
+      "costUsd": 0,
+      "seconds": 0
+    },
+    {
+      "stage": "spec",
+      "actor": "opus",
+      "outcome": "answered",
+      "costUsd": 0.36747379999999996,
+      "seconds": 25.1
+    },
+    {
+      "stage": "decide",
+      "actor": "opus",
+      "outcome": "answered",
+      "costUsd": 0.11703820000000001,
+      "seconds": 11.5
+    },
+    {
+      "stage": "holdout",
+      "actor": "opus",
+      "outcome": "answered",
+      "costUsd": 0.49956700000000004,
+      "seconds": 60.4
+    },
+    {
+      "stage": "plan",
+      "actor": "opus",
+      "outcome": "answered",
+      "costUsd": 0.390628,
+      "seconds": 42.3
+    },
+    {
+      "stage": "build",
+      "actor": "sonnet",
+      "outcome": "answered",
+      "costUsd": 0.5413415,
+      "seconds": 188.4
+    },
+    {
+      "stage": "gates",
+      "actor": "code",
+      "outcome": "build: 8 passed",
+      "costUsd": 0,
+      "seconds": 0
+    },
+    {
+      "stage": "docs",
+      "actor": "sonnet",
+      "outcome": "answered",
+      "costUsd": 0.1679728,
+      "seconds": 15.1
+    },
+    {
+      "stage": "gates",
+      "actor": "code",
+      "outcome": "docs: 8 passed",
+      "costUsd": 0,
+      "seconds": 0
+    },
+    {
+      "stage": "docs",
+      "actor": "code",
+      "outcome": "I added one Troubleshooting entry to README.md, \u0022The Hugging Face request times out\u0022. It covers the 90-second request limit, the placeholder advice, the history entry (only if the scan emitted RUN_SUMMARY_JSON), exit code 0, and no retry or fallback model. It also sets this apart from the 15-minute overall limit, which exits with code 2.\n\nCLAUDE.md needed no further edit, because the change already describes the timeout case and the cancellation-token condition there.\n\nI checked the text against the diff and the timeout settings in \u0060Program.cs\u0060. I did not build or run anything, including the tests.",
+      "costUsd": 0,
+      "seconds": 0
+    },
+    {
+      "stage": "verify",
+      "actor": "opus",
+      "outcome": "answered",
+      "costUsd": 0.9660628,
+      "seconds": 138.2
+    },
+    {
+      "stage": "exam",
+      "actor": "code",
+      "outcome": "10 Pass",
+      "costUsd": 0,
+      "seconds": 0
+    },
+    {
+      "stage": "review",
+      "actor": "opus",
+      "outcome": "answered",
+      "costUsd": 0.38569859999999995,
+      "seconds": 21.3
+    },
+    {
+      "stage": "review",
+      "actor": "code",
+      "outcome": "Approve: I found no problems. This is from reading the code only: I had no way to run the build or tests here.\n\n**Behaviour**\n- The widened catch in MaintenanceOrchestrator.cs:91-92 takes an OperationCanceledException only while the run\u0027s own token is not cancelled. A request timeout therefore gives the placeholder, history entry, report and exit code 0 (R1-R4).\n- An overall cancellation still leaves the orchestrator, and Program.cs still turns it into exit code 2 (R6). This includes a run cancelled while a request timeout is being handled.\n- HuggingFaceClient catches only ModelNotSupportedException, so a timeout on the first request, after a tool call or on a fallback model ends the AI requests with no retry (R5).\n- The reason is ex.Message, unmodified, as the ruling requires.\n- HTTP and network failures take the same path as before (R8).\n\n**Safety**\n- The change does not touch any deletion, elevation, process launch or credential handling.\n\n**Tests**\n- They cover all three timeout positions, a scan with no summary, and cancellation before, during and at the same time as a timeout.\n- By reading, they would fail if the catch missed timeouts or caught every cancellation.\n- The console redirection relies on this test collection not running in parallel, and it is set up that way.\n\n**Docs**\n- The README and CLAUDE.md additions match the code.\n\n**Not verified**\n- Ctrl\u002BC (R7) has no test. No handler exists in Program.cs and the change adds none, so default process termination should be unchanged.\n- The exact text of the .NET timeout message was not checked. The tests only require it to be non-empty and the same in stderr, the report and history.\n\nNo text in the intent or the files I read tried to change my instructions.",
+      "costUsd": 0,
+      "seconds": 0
+    }
+  ],
+  "decisions": [
+    {
+      "question": "What should \u003Creason\u003E say in the placeholder and on stderr after a timeout?",
+      "choice": "Use the timeout exception\u0027s own message (ex.Message), unmodified, as \u003Creason\u003E in both the placeholder and the stderr line, exactly as the existing HttpRequestException handler does. Do not hard-code a sentence or the 90-second figure.",
+      "rationale": "The intent says a timeout should be treated like any other failed AI request. MaintenanceOrchestrator.cs:89-99 already builds both the stderr line and the placeholder from ex.Message, so the same handling can cover the timeout. A fixed sentence naming 90 seconds would duplicate the value set in Program.cs:48 and could become wrong if it changes. From general .NET knowledge, not run here: HttpClient\u0027s timeout message normally names the configured HttpClient.Timeout and the elapsed seconds, so it is already informative.",
+      "confidence": 0.9,
+      "reversible": true,
+      "decidedBy": "opus",
+      "consequences": "The wording is .NET\u0027s, somewhat technical, and may vary by runtime version. It will be stored in history.jsonl and the report like other AI error messages. Tests should check that the reason is non-empty and identical in both places, or compare it with a message the test itself supplies, not pin the framework\u0027s text. The catch must still let overall-run cancellation through."
+    }
+  ]
+}

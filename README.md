@@ -168,6 +168,9 @@ Output includes the raw scan results, AI-generated recommendations, and the path
 **`Hugging Face API error: The requested name is valid, but no data of the requested type was found.`**
 This is a DNS-level failure, not an HF API error — it means the app is trying to reach a hostname that no longer resolves. Make sure you're on a build that posts to `https://router.huggingface.co/v1/chat/completions` (HF retired the old per-model `api-inference.huggingface.co/models/{model}/...` endpoint).
 
+**The Hugging Face request times out**
+Each request to Hugging Face has a 90-second limit. If one exceeds it, the app prints a `Hugging Face API error:` line and finishes the run as it does after an HTTP error: the report says `(AI advice unavailable this run: ...)` in place of the advice, the run is still added to `history.jsonl` (if the scan script emitted its `RUN_SUMMARY_JSON` line), and the exit code is 0. The request is not retried and no fallback model is tried. This is separate from the 15-minute limit on the whole run: reaching that one prints `Operation timed out after 15 minutes.`, exits with code 2, and if it is reached before or during the AI request, saves no history entry or report.
+
 **401/403 from the HF API**
 Your token likely lacks the "Inference Providers" permission. Generate a new fine-grained token at [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens) with that scope explicitly checked.
 

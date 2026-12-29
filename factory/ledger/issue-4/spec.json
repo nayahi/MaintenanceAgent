@@ -1,0 +1,59 @@
+{
+  "summary": "When a Hugging Face request times out, the run should finish as it does after an HTTP error: placeholder advice, a history entry, a report and exit code 0. Ctrl\u002BC and the 15-minute overall limit must still stop the run. This specification comes from reading the code; nothing was run.",
+  "requirements": [
+    {
+      "id": "R1",
+      "text": "If a Hugging Face request exceeds the HTTP client\u0027s own timeout (90 seconds in the app) while the overall run has not been cancelled, the run continues to its normal end and returns exit code 0. It does not print \u0060Operation timed out after 15 minutes.\u0060"
+    },
+    {
+      "id": "R2",
+      "text": "After such a timeout, one \u0060WeeklyAIReport_\u003Ctimestamp\u003E.md\u0060 is written. It has \u0060**AI Model:** none\u0060, and its AI Recommendations section contains \u0060(AI advice unavailable this run: \u003Creason\u003E)\u0060, where \u003Creason\u003E is the non-empty error message of the timeout. The raw scan output, the historical insights and the disk space warning appear under the same conditions and with the same text as after an HTTP error. The same placeholder is printed to stdout under the \u0060AI RECOMMENDATIONS\u0060 heading."
+    },
+    {
+      "id": "R3",
+      "text": "After such a timeout, if the scan emitted a valid RUN_SUMMARY_JSON line, exactly one entry is appended to \u0060history.jsonl\u0060. It holds this run\u0027s scan or clean results, including any plugin task outcomes, with model \u0060none\u0060 and the same placeholder text as the report. If the scan emitted no summary, no entry is added but the report is still written, as today."
+    },
+    {
+      "id": "R4",
+      "text": "After such a timeout, stderr contains the line \u0060Hugging Face API error: \u003Creason\u003E\u0060, with the same \u003Creason\u003E as the placeholder."
+    },
+    {
+      "id": "R5",
+      "text": "R1 to R4 hold whichever AI request in the run times out: the first one, one sent after the model asked for a tool call, or one sent to a fallback model after \u0060model_not_supported\u0060. After the timeout no further AI request is sent in that run: no retry and no other fallback model."
+    },
+    {
+      "id": "R6",
+      "text": "If the overall run is cancelled (the token passed to the orchestrator, which the app cancels after 15 minutes) before or during an AI request, the run still stops: the cancellation leaves the orchestrator as an OperationCanceledException, and no history entry or report is written. This also holds if the overall run has already been cancelled when a request timeout is being handled. In the app the result stays \u0060Operation timed out after 15 minutes.\u0060 on stderr and exit code 2."
+    },
+    {
+      "id": "R7",
+      "text": "Ctrl\u002BC during an AI request still ends the process at once. It is not turned into placeholder advice, and no history entry or report is written after it."
+    },
+    {
+      "id": "R8",
+      "text": "Other AI outcomes are unchanged. An HTTP error or network failure still gives the placeholder, history entry, report and exit code 0. \u0060model_not_supported\u0060 still moves on to the next fallback model. A successful answer is reported and recorded with the name of the model that gave it."
+    }
+  ],
+  "outOfScope": [
+    "Changing the 90-second request timeout or the 15-minute overall limit, or making either configurable.",
+    "Retrying a timed-out request or trying another model after a timeout.",
+    "Saving history or a report when the run is stopped by Ctrl\u002BC or the overall limit.",
+    "Adding a Ctrl\u002BC handler, a new message or a new exit code for Ctrl\u002BC.",
+    "Handling other AI failures that also end the run today, such as a success response whose body is not valid JSON.",
+    "Changing how plugin tasks react to cancellation."
+  ],
+  "concerns": [
+    "No conflict with CLAUDE.md was found. It already says a failed AI request must not cost the run its history entry and report; its examples do not mention timeouts.",
+    "The app has no Ctrl\u002BC handler, so Ctrl\u002BC is handled by the default process termination. R7 therefore asks only that this stays as it is. It was not tested here.",
+    "A request timeout and an overall cancellation both surface as a cancellation exception in .NET, so catching all of them alike would break R6. Tests need to cover both cases."
+  ],
+  "questions": [
+    {
+      "text": "What should \u003Creason\u003E say in the placeholder and on stderr after a timeout?",
+      "options": [
+        "The timeout\u0027s own error message, as for other AI failures today (recommended; smallest change)",
+        "A fixed, friendlier sentence such as \u0060The request timed out after 90 seconds.\u0060"
+      ]
+    }
+  ]
+}

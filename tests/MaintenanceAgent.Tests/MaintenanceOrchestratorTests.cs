@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using MaintenanceAgent.Models;
 using MaintenanceAgent.Services;
 using MaintenanceAgent.Services.Tasks;
@@ -14,15 +15,21 @@ namespace MaintenanceAgent.Tests;
 public sealed class MaintenanceOrchestratorCollection;
 
 // Runs the whole pipeline with a stub in place of PowerShell and a fake in place of the AI. The
-// run is scan-only and no plugin task exists, so nothing on the machine can be cleaned.
+// run is scan-only and the only plugin task is an in-memory fake, so nothing on the machine can be
+// cleaned.
 [Collection(nameof(MaintenanceOrchestratorTests))]
 public sealed class MaintenanceOrchestratorTests : IDisposable
 {
     private const string ScanText = "C: scan text";
     private static readonly DateTime Now = new(2026, 6, 1, 9, 0, 0, DateTimeKind.Utc);
 
+    // Long enough that a request answered at once never hits it, even on a slow machine.
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(2);
+
     private readonly string _directory = Directory.CreateTempSubdirectory("maintenance-tests").FullName;
     private readonly FakeAi _ai = new();
+    private readonly StringWriter _stdout = new();
+    private readonly StringWriter _stderr = new();
 
     public void Dispose() => Directory.Delete(_directory, recursive: true);
 
@@ -108,6 +115,173 @@ public sealed class MaintenanceOrchestratorTests : IDisposable
         Assert.DoesNotContain("on course to be full", request);
     }
 
+    [Fact]
+    public async Task A_request_timeout_is_treated_like_any_other_AI_failure()
+    {
+        Record(daysAgo: 30, freeGB: 100);
+        _ai.Replies.Enqueue(FakeAi.Hang);
+
+        var (exitCode, report) = await RunAsync(Summary(freeGB: 40), RequestTimeout, new FakeTasks());
+
+        Assert.Equal(0, exitCode);
+        var placeholder = TimeoutPlaceholder();
+        Assert.Contains("**AI Model:** none\n", report);
+        Assert.Contains("## AI Recommendations\n\n" + placeholder + "\n", report);
+        Assert.Contains("## Disk Space Warning\n\nWARNING: C: has 40 GB free", report);
+        Assert.Contains("## Historical Insights (fed to the AI for this run)", report);
+        Assert.Contains(ScanText, report);
+        Assert.Contains("[fake-task] OK: pretended", report);
+        Assert.Matches("AI RECOMMENDATIONS[^\r\n]*\r?\n" + Regex.Escape(placeholder), _stdout.ToString());
+
+        var records = History().LoadAll();
+        Assert.Equal(2, records.Count);
+        Assert.Equal("none", records[^1].Model);
+        Assert.Equal(placeholder, records[^1].Advice);
+        Assert.Equal(new CategoryResult("fake-task", "Plugin", 5, 3), Assert.Single(records[^1].Categories));
+        Assert.Single(_ai.Requests);
+    }
+
+    [Fact]
+    public async Task A_request_timeout_without_a_summary_still_writes_the_report()
+    {
+        _ai.Replies.Enqueue(FakeAi.Hang);
+
+        var (exitCode, report) = await RunAsync(summaryLine: null, RequestTimeout);
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains(TimeoutPlaceholder(), report);
+        Assert.Empty(History().LoadAll());
+    }
+
+    [Fact]
+    public async Task A_timeout_after_a_tool_call_ends_the_AI_requests()
+    {
+        _ai.Replies.Enqueue(FakeAi.ToolCall);
+        _ai.Replies.Enqueue(FakeAi.Hang);
+
+        var (exitCode, report) = await RunAsync(Summary(freeGB: 50), RequestTimeout);
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains(TimeoutPlaceholder(), report);
+        Assert.Equal("none", Assert.Single(History().LoadAll()).Model);
+        Assert.Equal(2, _ai.Requests.Count);
+    }
+
+    [Fact]
+    public async Task A_timeout_on_a_fallback_model_ends_the_AI_requests()
+    {
+        _ai.Replies.Enqueue(FakeAi.ModelNotSupported);
+        _ai.Replies.Enqueue(FakeAi.Hang);
+
+        var (exitCode, report) = await RunAsync(Summary(freeGB: 50), RequestTimeout);
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains(TimeoutPlaceholder(), report);
+        Assert.Equal("none", Assert.Single(History().LoadAll()).Model);
+        Assert.Equal(2, _ai.Requests.Count);
+    }
+
+    [Fact]
+    public async Task A_run_cancelled_before_the_AI_request_stops()
+    {
+        using var run = new CancellationTokenSource();
+
+        // The plugin task cancels, so the scan has finished by then.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => RunOrchestratorAsync(Summary(freeGB: 50), tasks: new FakeTasks(run.Cancel), ct: run.Token));
+
+        AssertNothingWasSaved();
+    }
+
+    [Fact]
+    public async Task A_run_cancelled_during_the_AI_request_stops()
+    {
+        using var run = new CancellationTokenSource();
+        _ai.Replies.Enqueue(ct =>
+        {
+            run.Cancel();
+            return FakeAi.Hang(ct);
+        });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => RunOrchestratorAsync(Summary(freeGB: 50), ct: run.Token));
+
+        AssertNothingWasSaved();
+        Assert.Single(_ai.Requests);
+    }
+
+    [Fact]
+    public async Task A_run_cancelled_while_a_request_times_out_stops()
+    {
+        using var run = new CancellationTokenSource();
+        _ai.Replies.Enqueue(async ct =>
+        {
+            try
+            {
+                return await FakeAi.Hang(ct);
+            }
+            catch (OperationCanceledException)
+            {
+                // The request has timed out; now the whole run is cancelled too.
+                run.Cancel();
+                throw;
+            }
+        });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => RunOrchestratorAsync(Summary(freeGB: 50), RequestTimeout, ct: run.Token));
+
+        AssertNothingWasSaved();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_HTTP_or_network_failure_is_reported_and_recorded(bool networkFailure)
+    {
+        if (networkFailure)
+            _ai.Replies.Enqueue(_ => throw new HttpRequestException("connection refused"));
+        else
+            _ai.Status = HttpStatusCode.PaymentRequired;
+
+        var (exitCode, report) = await RunAsync(Summary(freeGB: 50));
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains("**AI Model:** none\n", report);
+        var record = Assert.Single(History().LoadAll());
+        Assert.Equal("none", record.Model);
+        Assert.StartsWith("(AI advice unavailable this run: ", record.Advice);
+        Assert.Contains(record.Advice, report);
+    }
+
+    [Fact]
+    public async Task The_fallback_model_that_answers_is_reported_and_recorded()
+    {
+        _ai.Replies.Enqueue(FakeAi.ModelNotSupported);
+
+        var (_, report) = await RunAsync(Summary(freeGB: 50));
+
+        var fallback = HuggingFaceClient.FallbackModels[1];
+        Assert.Contains($"**AI Model:** {fallback}\n", report);
+        var record = Assert.Single(History().LoadAll());
+        Assert.Equal(fallback, record.Model);
+        Assert.Equal("Keep it tidy.", record.Advice);
+    }
+
+    // The .NET wording is not ours to assert: take the reason from stderr and expect it elsewhere.
+    private string TimeoutPlaceholder()
+    {
+        var line = Regex.Match(_stderr.ToString(), @"^Hugging Face API error: (.+?)\r?$", RegexOptions.Multiline);
+        Assert.True(line.Success, "stderr has no 'Hugging Face API error:' line with a reason.");
+        return $"(AI advice unavailable this run: {line.Groups[1].Value})";
+    }
+
+    private void AssertNothingWasSaved()
+    {
+        Assert.Empty(Directory.GetFiles(_directory, "WeeklyAIReport_*.md"));
+        Assert.Empty(History().LoadAll());
+    }
+
     private HistoryStore History() => new(_directory);
 
     private void Record(double daysAgo, double freeGB) =>
@@ -116,14 +290,29 @@ public sealed class MaintenanceOrchestratorTests : IDisposable
     private static string Summary(double freeGB) =>
         "RUN_SUMMARY_JSON:" + JsonSerializer.Serialize(new RunSummary(Now, false, freeGB, freeGB, 0, []));
 
-    private async Task<(int ExitCode, string Report)> RunAsync(string? summaryLine)
+    private async Task<(int ExitCode, string Report)> RunAsync(
+        string? summaryLine, TimeSpan? requestTimeout = null, IMaintenanceTaskFactory? tasks = null)
+    {
+        var exitCode = await RunOrchestratorAsync(summaryLine, requestTimeout, tasks);
+
+        var report = File.ReadAllText(Assert.Single(Directory.GetFiles(_directory, "WeeklyAIReport_*.md")));
+        return (exitCode, report.ReplaceLineEndings("\n"));
+    }
+
+    private async Task<int> RunOrchestratorAsync(
+        string? summaryLine,
+        TimeSpan? requestTimeout = null,
+        IMaintenanceTaskFactory? tasks = null,
+        CancellationToken ct = default)
     {
         File.WriteAllText(Path.Combine(_directory, "scan.txt"), $"{ScanText}\n{summaryLine}\n");
         var history = History();
         using var http = new HttpClient(_ai);
+        if (requestTimeout is { } timeout)
+            http.Timeout = timeout;
         var orchestrator = new MaintenanceOrchestrator(
             new PowerShellRunner(WriteStub(), "unused.ps1"),
-            new NoTasks(),
+            tasks ?? new NoTasks(),
             history,
             new HuggingFaceClient(http),
             new MaintenanceTools(history),
@@ -131,10 +320,20 @@ public sealed class MaintenanceOrchestratorTests : IDisposable
             _ => { });
 
         var options = new MaintenanceRunOptions(CleanMode: false, DeepClean: false, new HashSet<string>());
-        var exitCode = await orchestrator.RunAsync(options, CancellationToken.None);
 
-        var report = File.ReadAllText(Assert.Single(Directory.GetFiles(_directory, "WeeklyAIReport_*.md")));
-        return (exitCode, report.ReplaceLineEndings("\n"));
+        // Console is process-wide; this is safe only because this collection runs on its own.
+        var (stdout, stderr) = (Console.Out, Console.Error);
+        Console.SetOut(_stdout);
+        Console.SetError(_stderr);
+        try
+        {
+            return await orchestrator.RunAsync(options, ct);
+        }
+        finally
+        {
+            Console.SetOut(stdout);
+            Console.SetError(stderr);
+        }
     }
 
     // Stands in for pwsh: ignores its arguments and prints scan.txt.
@@ -158,16 +357,52 @@ public sealed class MaintenanceOrchestratorTests : IDisposable
         public IEnumerable<IMaintenanceTask> CreateTasks(MaintenanceRunOptions options) => [];
     }
 
+    // A factory whose one task only reports an outcome.
+    private sealed class FakeTasks(Action? onRun = null) : IMaintenanceTaskFactory, IMaintenanceTask
+    {
+        public string Name => "fake-task";
+        public string Description => "Does nothing.";
+        public bool IsOptIn => true;
+
+        public IEnumerable<IMaintenanceTask> CreateTasks(MaintenanceRunOptions options) => [this];
+
+        public Task<MaintenanceTaskOutcome> RunAsync(MaintenanceTaskContext context, CancellationToken ct)
+        {
+            onRun?.Invoke();
+            return Task.FromResult(new MaintenanceTaskOutcome(Name, "Plugin", 5, 3, Success: true, Log: "pretended"));
+        }
+    }
+
+    // Answers each request with the next queued reply, and with advice once the queue is empty.
     private sealed class FakeAi : HttpMessageHandler
     {
         public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
+        public Queue<Func<CancellationToken, Task<HttpResponseMessage>>> Replies { get; } = new();
         public List<string> Requests { get; } = [];
+
+        // Never answers: ends only when the client times out or the run is cancelled.
+        public static async Task<HttpResponseMessage> Hang(CancellationToken ct)
+        {
+            await Task.Delay(Timeout.Infinite, ct);
+            throw new InvalidOperationException("Unreachable.");
+        }
+
+        public static Task<HttpResponseMessage> ToolCall(CancellationToken ct) => Json(HttpStatusCode.OK,
+            """{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"1","type":"function","function":{"name":"get_disk_space_forecast","arguments":"{}"}}]}}]}""");
+
+        public static Task<HttpResponseMessage> ModelNotSupported(CancellationToken ct) => Json(HttpStatusCode.BadRequest,
+            """{"error":{"code":"model_not_supported","message":"not supported"}}""");
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Requests.Add(await request.Content!.ReadAsStringAsync(ct));
-            const string body = """{"choices":[{"message":{"role":"assistant","content":"Keep it tidy."}}]}""";
-            return new HttpResponseMessage(Status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+            if (Replies.TryDequeue(out var reply))
+                return await reply(ct);
+
+            return await Json(Status, """{"choices":[{"message":{"role":"assistant","content":"Keep it tidy."}}]}""");
         }
+
+        private static Task<HttpResponseMessage> Json(HttpStatusCode status, string body) =>
+            Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
     }
 }
