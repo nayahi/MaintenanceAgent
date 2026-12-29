@@ -9,8 +9,9 @@ public sealed class Git(IProcessRunner processes, string directory)
 
     public async Task<string> RunAsync(params string[] args)
     {
-        // Git needs the caller's credentials to push, and never runs anything an agent chose.
-        var result = await processes.RunAsync("git", args, Directory, scrubSecrets: false);
+        // Code an agent wrote runs during the tests and could leave a hook behind, so hooks are off,
+        // and only the two commands that talk to the server see a credential.
+        var result = await processes.RunAsync("git", ["-c", "core.hooksPath=/dev/null", .. args], Directory, scrubSecrets: args[0] is not ("push" or "fetch"));
         return result.Ok ? result.StdOut
             : throw new InvalidOperationException($"git {args[0]} failed: {result.Combined.Trim()}");
     }

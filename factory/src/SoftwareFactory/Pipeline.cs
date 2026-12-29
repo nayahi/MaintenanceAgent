@@ -35,6 +35,7 @@ public sealed class Pipeline(Policy policy, PromptBook prompts, IAgent agent, IP
         private readonly Gates _gates;
         private readonly HoldoutExam _exam;
         private Risk _risk = Risk.Medium;
+        private string _proof = "";
         private int _failures;
         private Git? _worktree;
         private string? _branch;
@@ -98,7 +99,7 @@ public sealed class Pipeline(Policy policy, PromptBook prompts, IAgent agent, IP
 
             // No builder runs after this line, so the hidden scenarios may now be written down.
             _ledger.Documents["holdouts.json"] = JsonSerializer.Serialize(holdouts, Json.Options);
-            var result = Close(Outcome.Done, "Every gate, hidden scenario and review passed.");
+            var result = Close(Outcome.Done, $"Gates and review passed. {_proof}");
             _ledger.Write(Path.Combine(_worktree.Directory, "factory", "ledger", _item.Id), result.Record);
             await _worktree.CommitAsync($"factory: record of {_item.Id}");
             return result with { Commit = await _worktree.HeadAsync() };
@@ -108,6 +109,7 @@ public sealed class Pipeline(Policy policy, PromptBook prompts, IAgent agent, IP
         private async Task ProveAsync(Spec spec, Holdouts holdouts)
         {
             var settled = "None.";
+            var blind = 0;
             for (var round = 1; ; round++)
             {
                 var results = await _exam.SitAsync(holdouts, spec, await _worktree!.HeadAsync(), round, _ct);
@@ -119,6 +121,15 @@ public sealed class Pipeline(Policy policy, PromptBook prompts, IAgent agent, IP
                     var requirement = holdouts.Scenarios.ToDictionary(s => s.Id, s => s.RequirementId, StringComparer.OrdinalIgnoreCase);
                     await RejectedAsync($"Independent checks failed:\n{string.Join('\n', failed.Select(f => $"- {requirement[f.Id]}: {f.Observed}"))}");
                     continue;
+                }
+
+                // "Could not be checked" is not "passed". A fresh verifier gets one more try, then the item stops.
+                var proven = results.Count(r => r.Status == ScenarioStatus.Pass);
+                _proof = $"{proven} of {results.Count} hidden scenarios were proven by a test the factory ran itself.";
+                if (proven < _policy.Holdouts.MinProvenShare * results.Count)
+                {
+                    if (++blind < 2) continue;
+                    throw new ParkException($"The exam proved too little. {_proof} First reason: {results.First(r => r.Status != ScenarioStatus.Pass).Observed}");
                 }
 
                 var diff = await _worktree.DiffAsync(_base);
@@ -211,8 +222,7 @@ public sealed class Pipeline(Policy policy, PromptBook prompts, IAgent agent, IP
         private async Task<RunResult> WayfindAsync()
         {
             var map = await _crew.AskAsync<WayMap>("wayfind", _factory.Repository, Values(), _ct);
-            foreach (var ticket in map.Tickets)
-                await _desk.RuleAsync(ticket.Question, $"{Intent}\n\nDestination: {map.Destination}", _ct);
+            await _desk.ResolveAsync(map.Tickets.Select(t => t.Question).ToList(), $"{Intent}\n\nDestination: {map.Destination}", _ct);
             var route = await _crew.AskAsync<Route>("route", _factory.Repository,
                 Values(("destination", map.Destination), ("outOfScope", string.Join('\n', map.OutOfScope))), _ct);
             if (route.Items.Count == 0) throw new ParkException("Mapping the idea produced nothing to build.");

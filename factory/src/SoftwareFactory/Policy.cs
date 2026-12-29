@@ -7,7 +7,7 @@ public sealed record RoleConfig(string Model, string Effort, decimal MaxUsd, IRe
 public sealed record Rung(string Model, string Effort);
 public sealed record Limits(decimal MaxRunUsd, int MaxFailures, int ReplanAfter, int StageTimeoutMinutes, int MaxChangedLines, int MaxSlices, int MaxItemsPerSession);
 public sealed record GateCommand(string Name, string Exe, IReadOnlyList<string> Args, string? FailIfOutputMatches = null);
-public sealed record HoldoutConfig(string TestFile, string ClassName, string Project);
+public sealed record HoldoutConfig(string TestFile, string ClassName, string Project, double MinProvenShare);
 public sealed record PathRules(IReadOnlyList<string> Frozen, IReadOnlyList<string> Guarded, IReadOnlyList<string> Tests);
 public sealed record DecisionRules(double AppealBelowConfidence, IReadOnlyList<string> HardStops);
 

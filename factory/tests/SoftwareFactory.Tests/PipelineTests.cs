@@ -138,6 +138,37 @@ public class PipelineTests
         Assert.Equal(Outcome.Done, child.Outcome);
     }
 
+    [Theory]
+    [InlineData(ScenarioStatus.Unverifiable)]
+    [InlineData(ScenarioStatus.Invalid)]
+    public async Task An_exam_that_proves_nothing_is_not_a_pass(ScenarioStatus status)
+    {
+        using var shop = await Workshop.OpenAsync();
+        shop.Agent.On("verify", new Verification([new("H1", status, "no shell here")]));
+
+        var result = await shop.RunAsync();
+
+        Assert.Equal(Outcome.Parked, result.Outcome);
+        Assert.Contains("0 of 1", result.Detail);
+        Assert.Equal(2, shop.Agent.Calls.Count(c => c.Role == "verify"));
+        Assert.DoesNotContain(shop.Agent.Calls, c => c.Role == "review");
+    }
+
+    [Fact]
+    public async Task A_git_hook_left_behind_by_generated_code_never_runs()
+    {
+        using var shop = await Workshop.OpenAsync();
+        var hook = Path.Combine(shop.Root, ".git", "hooks", "pre-commit");
+        Directory.CreateDirectory(Path.GetDirectoryName(hook)!);
+        File.WriteAllText(hook, "#!/bin/sh\ntouch hook-ran\nexit 1\n");
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(hook, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        File.WriteAllText(Path.Combine(shop.Root, "app.txt"), "two\n");
+
+        await shop.Git.CommitAsync("second");
+
+        Assert.False(File.Exists(Path.Combine(shop.Root, "hook-ran")));
+    }
+
     [Fact]
     public async Task Merged_code_is_checked_again_when_the_target_moved()
     {

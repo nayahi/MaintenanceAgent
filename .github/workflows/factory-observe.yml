@@ -1,0 +1,31 @@
+# Closes the loop: when CI or a release breaks on merged code, the failure becomes the next item in the queue.
+name: Factory observe
+on:
+  workflow_run:
+    workflows: [CI, Release]
+    types: [completed]
+permissions: {}
+jobs:
+  report:
+    # Never for pull requests: their logs are written by whoever opened them and would become instructions here.
+    if: >-
+      vars.FACTORY_ENABLED == 'true' && github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.event != 'pull_request' &&
+      github.event.workflow_run.head_branch == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet run --project factory/src/SoftwareFactory -c Release -- observe "$RUN_ID"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}

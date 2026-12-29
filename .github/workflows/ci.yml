@@ -1,0 +1,29 @@
+# The same checks for people and for the factory. Uses no secrets, so it is safe on pull requests from forks.
+name: CI
+on:
+  push:
+    branches: [master]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet build MaintenanceAgent/MaintenanceAgent.csproj -warnaserror
+      - run: dotnet test tests/MaintenanceAgent.Tests/MaintenanceAgent.Tests.csproj
+      - run: dotnet test factory/tests/SoftwareFactory.Tests/SoftwareFactory.Tests.csproj
+        env:
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: init.defaultBranch
+          GIT_CONFIG_VALUE_0: main

@@ -7,41 +7,53 @@ namespace SoftwareFactory;
 /// </summary>
 public sealed class DecisionDesk(Policy policy, Crew crew, Ledger ledger, string directory)
 {
-    public async Task ResolveAsync(IEnumerable<Question> questions, string context, CancellationToken ct)
+    public Task<Ruling> RuleAsync(Question question, string context, CancellationToken ct) => ResolveAsync([question], context, ct);
+
+    /// <summary>Questions raised together are ruled on together: cheaper, and the answers fit each other.</summary>
+    /// <returns>The last ruling.</returns>
+    public async Task<Ruling> ResolveAsync(IReadOnlyList<Question> questions, string context, CancellationToken ct)
     {
-        foreach (var question in questions)
-            await RuleAsync(question, context, ct);
+        Ruling? last = null;
+        var open = questions.Select((q, i) => (Number: i + 1, Question: q)).ToList();
+        while (open.Count > 0)
+        {
+            var values = Values(string.Join("\n\n", open.Select(o => Describe(o.Number, o.Question))), context);
+            var rulings = (await crew.AskAsync<Rulings>("decide", directory, values, ct)).Items;
+            var answered = open.Where(o => rulings.Any(r => r.Question == o.Number)).ToList();
+            if (answered.Count == 0) throw new ParkException("The Decision Desk left every question unanswered.");
+            foreach (var (number, question) in answered)
+                last = await SettleAsync(question, rulings.First(r => r.Question == number), context, ct);
+            open = open.Except(answered).ToList();
+        }
+        return last ?? new Ruling(0, "", "", 1, true, "none", "");
     }
 
-    public async Task<Ruling> RuleAsync(Question question, string context, CancellationToken ct)
+    private async Task<Ruling> SettleAsync(Question question, Ruling first, string context, CancellationToken ct)
     {
-        var values = new Dictionary<string, string>
+        var (ruling, decidedBy) = (first, policy.Roles["decide"].Model);
+        if (IsHardStop(first) || !first.Reversible || first.Confidence < policy.Decisions.AppealBelowConfidence)
         {
-            ["question"] = question.Text,
-            ["options"] = question.Options.Count == 0 ? "None were suggested." : string.Join('\n', question.Options.Select(o => $"- {o}")),
-            ["context"] = context,
-            ["decisions"] = ledger.DecisionsAsText(),
-            ["hardStops"] = string.Join(", ", policy.Decisions.HardStops),
-            ["firstRuling"] = "",
-        };
-        var ruling = await crew.AskAsync<Ruling>("decide", directory, values, ct);
-        var decidedBy = policy.Roles["decide"].Model;
-
-        if (IsHardStop(ruling) || !ruling.Reversible || ruling.Confidence < policy.Decisions.AppealBelowConfidence)
-        {
-            var first = ruling;
+            var values = Values(Describe(1, question), context);
             values["firstRuling"] = $"{first.Choice}\nWhy: {first.Rationale}\nConfidence: {first.Confidence:0.00}. Hard stop: {first.HardStop}.";
             ruling = await crew.AskAsync<Ruling>("appeal", directory, values, ct);
             decidedBy = $"{policy.Roles["appeal"].Model}, on appeal from {policy.Roles["decide"].Model}";
-            if (IsHardStop(first) && IsHardStop(ruling))
-            {
-                ledger.Add(Record(question, ruling, decidedBy));
-                throw new ParkException($"Needs a person ({ruling.HardStop}): {question.Text} {ruling.Rationale}");
-            }
         }
         ledger.Add(Record(question, ruling, decidedBy));
+        if (IsHardStop(first) && IsHardStop(ruling))
+            throw new ParkException($"Needs a person ({ruling.HardStop}): {question.Text} {ruling.Rationale}");
         return ruling;
     }
+
+    private Dictionary<string, string> Values(string questions, string context) => new()
+    {
+        ["questions"] = questions,
+        ["context"] = context,
+        ["decisions"] = ledger.DecisionsAsText(),
+        ["hardStops"] = string.Join(", ", policy.Decisions.HardStops),
+    };
+
+    private static string Describe(int number, Question q) =>
+        $"Question {number}: {q.Text}\nSuggested options: {(q.Options.Count == 0 ? "none" : string.Concat(q.Options.Select(o => $"\n- {o}")))}";
 
     private bool IsHardStop(Ruling ruling) => policy.Decisions.HardStops.Contains(ruling.HardStop, StringComparer.OrdinalIgnoreCase);
 

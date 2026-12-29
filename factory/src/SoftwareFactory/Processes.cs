@@ -53,7 +53,7 @@ public sealed class ProcessRunner : IProcessRunner
             var isModelCli = Path.GetFileNameWithoutExtension(exe).Equals("claude", StringComparison.OrdinalIgnoreCase);
             foreach (var name in info.Environment.Keys.Where(k => SecretEnvironment.ShouldRemove(k, isModelCli)).ToList())
                 info.Environment.Remove(name);
-            // Asks Claude Code to drop its own login from the commands it runs in turn. On Linux that needs bubblewrap.
+            // Asks Claude Code to drop its own login from the commands it runs in turn. On Linux that needs bubblewrap and socat.
             if (isModelCli) info.Environment["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] = "1";
         }
 

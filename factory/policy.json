@@ -37,7 +37,9 @@
   "holdouts": {
     "testFile": "tests/MaintenanceAgent.Tests/FactoryExamTests.cs",
     "className": "FactoryExamTests",
-    "project": "tests/MaintenanceAgent.Tests/MaintenanceAgent.Tests.csproj"
+    "project": "tests/MaintenanceAgent.Tests/MaintenanceAgent.Tests.csproj",
+    // Below this share of scenarios with a green test, the exam proved too little and the item cannot pass.
+    "minProvenShare": 0.6
   },
   "paths": {
     // The factory may not change its own rules, its workflows, or files that decide how a build runs.

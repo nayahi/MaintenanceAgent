@@ -1,11 +1,8 @@
-Someone in the factory needs a decision. You have the authority to make it. Do not hand it back.
+The factory needs these decisions. You have the authority to make them. Do not hand them back. Return one ruling for each question, with its number. You may choose something better than the suggested options.
 
-<question>
-{{question}}
-</question>
-
-Suggested options (you may choose something better):
-{{options}}
+<questions>
+{{questions}}
+</questions>
 
 <context>
 {{context}}

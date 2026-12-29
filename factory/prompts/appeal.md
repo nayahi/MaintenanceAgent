@@ -1,11 +1,8 @@
 A first judge ruled on the question below, but was unsure, called the choice irreversible, or wanted to stop. You decide, and your ruling is final.
 
 <question>
-{{question}}
+{{questions}}
 </question>
-
-Suggested options:
-{{options}}
 
 <context>
 {{context}}

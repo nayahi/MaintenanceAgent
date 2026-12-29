@@ -24,12 +24,16 @@ public sealed class App(Policy policy, PromptBook prompts, IAgent agent, IProces
         }
         log($"ok      policy  {policy.Roles.Count} roles, {policy.BuilderLadder.Count} builder rungs, {policy.Gates.Count} commands, ${policy.Limits.MaxRunUsd:0.00} per item");
         if (!ok) return 1;
-        // Installed is not the same as working: a missing sandbox or login only shows up when a model is called.
+        // Installed is not the same as working. A sandbox that cannot start leaves an agent able to talk but not to run
+        // anything, so the agent must report something it can only learn by running a command.
         try
         {
-            var reply = await agent.RunAsync(new AgentRequest("check", policy.Roles["build"], "Answer with ok = true.",
-                """{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"],"additionalProperties":false}""", root, 0.50m, TimeSpan.FromMinutes(3)), default);
-            log(string.Create(CultureInfo.InvariantCulture, $"ok      model   answered (${reply.CostUsd:0.00})"));
+            var reply = await agent.RunAsync(new AgentRequest("check", policy.Roles["build"],
+                "Run this command and return its exact output, or the exact error if it does not run: git log -1 --format=%ct%H",
+                """{"type":"object","properties":{"output":{"type":"string"}},"required":["output"],"additionalProperties":false}""", root, 0.50m, TimeSpan.FromMinutes(3)), default);
+            var output = JsonDocument.Parse(reply.Json).RootElement.GetProperty("output").GetString()!.Trim();
+            if (output != (await _git.RunAsync("log", "-1", "--format=%ct%H")).Trim()) { log($"failed  model   answers, but cannot run commands: {output}"); return 1; }
+            log(string.Create(CultureInfo.InvariantCulture, $"ok      model   answers and can run commands (${reply.CostUsd:0.00})"));
             return 0;
         }
         catch (AgentException ex) { log($"failed  model   {ex.Message}"); return 1; }
@@ -78,6 +82,7 @@ public sealed class App(Policy policy, PromptBook prompts, IAgent agent, IProces
         var target = Environment.GetEnvironmentVariable("FACTORY_TARGET_BRANCH") is { Length: > 0 } t ? t : throw new InvalidOperationException("Set FACTORY_TARGET_BRANCH.");
         var github = new GitHub(processes, name, root);
 
+        await github.EnsureLabelsAsync();
         // The workflow allows one session at a time, so anything still marked as building was abandoned.
         // Once is bad luck. An item that ends two sessions would do it every day, so it is parked.
         foreach (var lost in await github.ListAsync(GitHub.Building))

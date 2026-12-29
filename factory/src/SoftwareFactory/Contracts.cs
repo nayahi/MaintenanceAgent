@@ -25,7 +25,8 @@ public enum Severity { Important, Nit }
 
 public sealed record Question(string Text, IReadOnlyList<string> Options);
 public sealed record Triage(TriageVerdict Verdict, string Reason, Risk Risk, IReadOnlyList<Question> Questions);
-public sealed record Ruling(string Choice, string Rationale, double Confidence, bool Reversible, string HardStop, string Consequences);
+public sealed record Ruling(int Question, string Choice, string Rationale, double Confidence, bool Reversible, string HardStop, string Consequences);
+public sealed record Rulings(IReadOnlyList<Ruling> Items);
 public sealed record Requirement(string Id, string Text);
 public sealed record Spec(string Summary, IReadOnlyList<Requirement> Requirements, IReadOnlyList<string> OutOfScope, IReadOnlyList<string> Concerns, IReadOnlyList<Question> Questions);
 public sealed record Scenario(string Id, string RequirementId, string Title, string Given, string When, string Then);
@@ -49,6 +50,8 @@ public sealed record Retro(string Summary, IReadOnlyList<Proposal> Proposals);
 public static class Schema
 {
     private static JsonObject Text() => new() { ["type"] = "string" };
+    private static JsonObject Rule() => Obj(("question", new JsonObject { ["type"] = "integer" }), ("choice", Text()), ("rationale", Text()),
+        ("confidence", Number()), ("reversible", Flag()), ("hardStop", OneOf("none", "credential", "payment", "legal", "irreversibleExternal")), ("consequences", Text()));
     private static JsonObject Flag() => new() { ["type"] = "boolean" };
     private static JsonObject Number() => new() { ["type"] = "number" };
     private static JsonObject List(JsonObject item) => new() { ["type"] = "array", ["items"] = item };
@@ -69,8 +72,8 @@ public static class Schema
     private static readonly Dictionary<Type, Func<JsonObject>> All = new()
     {
         [typeof(Triage)] = () => Obj(("verdict", OneOf<TriageVerdict>()), ("reason", Text()), ("risk", OneOf<Risk>()), ("questions", List(Ask()))),
-        [typeof(Ruling)] = () => Obj(("choice", Text()), ("rationale", Text()), ("confidence", Number()), ("reversible", Flag()),
-            ("hardStop", OneOf("none", "credential", "payment", "legal", "irreversibleExternal")), ("consequences", Text())),
+        [typeof(Ruling)] = Rule,
+        [typeof(Rulings)] = () => Obj(("items", List(Rule()))),
         [typeof(Spec)] = () => Obj(("summary", Text()), ("requirements", List(Obj(("id", Text()), ("text", Text())))),
             ("outOfScope", List(Text())), ("concerns", List(Text())), ("questions", List(Ask()))),
         [typeof(Holdouts)] = () => Obj(("scenarios", List(Obj(("id", Text()), ("requirementId", Text()), ("title", Text()),

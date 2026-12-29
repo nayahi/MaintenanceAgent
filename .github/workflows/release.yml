@@ -1,0 +1,71 @@
+# Once a day, if anything new was merged: test on Windows, package, start the package, publish it as a prerelease.
+# Installing it stays with a person, because this program deletes files on a real machine.
+name: Release
+on:
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  release:
+    if: vars.FACTORY_ENABLED == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Is there anything new?
+        id: new
+        run: |
+          $last = git describe --tags --match 'v*' --abbrev=0 2>$null
+          $range = if ($last) { "$last..HEAD" } else { 'HEAD' }
+          $changes = @(git log --first-parent --format='- %s' $range -- MaintenanceAgent Scripts)
+          "count=$($changes.Count)" >> $env:GITHUB_OUTPUT
+          "tag=v$(Get-Date -AsUTC -Format 'yyyy.M.d').$env:GITHUB_RUN_NUMBER" >> $env:GITHUB_OUTPUT
+          $changes | Set-Content "$env:RUNNER_TEMP/notes.md"
+          exit 0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: steps.new.outputs.count != '0'
+        with:
+          dotnet-version: 8.0.x
+      - name: Test
+        if: steps.new.outputs.count != '0'
+        run: dotnet test tests/MaintenanceAgent.Tests/MaintenanceAgent.Tests.csproj
+      - name: Package
+        if: steps.new.outputs.count != '0'
+        run: |
+          dotnet publish MaintenanceAgent/MaintenanceAgent.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o out/app
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item Scripts out/app/Scripts -Recurse
+          Compress-Archive out/app/* out/MaintenanceAgent-win-x64.zip
+          (Get-FileHash out/MaintenanceAgent-win-x64.zip -Algorithm SHA256).Hash.ToLower() + '  MaintenanceAgent-win-x64.zip' | Set-Content out/SHA256SUMS.txt
+      - name: Start the packaged program
+        if: steps.new.outputs.count != '0'
+        env:
+          HF_API_KEY: not-a-real-key # The program refuses to start without one; listing tasks never sends it.
+        run: |
+          $output = & out/app/MaintenanceAgent.exe --list-tasks | Out-String
+          if ($LASTEXITCODE -or $output -notmatch 'docker') { Write-Error "The package does not start: $output"; exit 1 }
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: steps.new.outputs.count != '0'
+        with:
+          subject-path: out/MaintenanceAgent-win-x64.zip
+      - name: Publish
+        if: steps.new.outputs.count != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.new.outputs.tag }}
+        run: gh release create $env:TAG out/MaintenanceAgent-win-x64.zip out/SHA256SUMS.txt --target (git rev-parse HEAD) --title $env:TAG --notes-file "$env:RUNNER_TEMP/notes.md" --prerelease

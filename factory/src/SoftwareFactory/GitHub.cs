@@ -30,6 +30,19 @@ public sealed class GitHub(IProcessRunner processes, string repository, string d
             .ToList();
     }
 
+    /// <summary>Creates the four labels on first use, so a person has something to click.</summary>
+    public async Task EnsureLabelsAsync()
+    {
+        var known = JsonDocument.Parse(await CallAsync("GET", "labels?per_page=100")).RootElement.EnumerateArray()
+            .Select(l => l.GetProperty("name").GetString()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, color, description) in new[]
+        {
+            (Ready, "0E8A16", "Build this"), (Building, "FBCA04", "A session is on it"),
+            (Done, "5319E7", "Finished by the factory"), (Parked, "D93F0B", "Stopped; the last comment says why"),
+        })
+            if (!known.Contains(name)) await CallAsync("POST", "labels", new { name, color, description });
+    }
+
     public async Task MoveAsync(int issue, string from, string to)
     {
         await CallAsync("POST", $"issues/{issue}/labels", new { labels = new[] { to } });

@@ -1,0 +1,36 @@
+# Once a week a model studies the run records and proposes changes to the factory. A person decides on those.
+name: Factory retro
+on:
+  schedule:
+    - cron: "23 13 * * 1"
+  workflow_dispatch:
+permissions: {}
+jobs:
+  retro:
+    if: vars.FACTORY_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 8.0.x
+      - name: Install the agent and its sandbox
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq bubblewrap socat
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          npm install -g @anthropic-ai/claude-code@2.1.358
+      - name: Fetch the records of unfinished items
+        run: gh run download --pattern 'unfinished-*' --dir .factory/unfinished || echo "None."
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: dotnet run --project factory/src/SoftwareFactory -c Release -- retro --issue
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GH_TOKEN: ${{ github.token }}

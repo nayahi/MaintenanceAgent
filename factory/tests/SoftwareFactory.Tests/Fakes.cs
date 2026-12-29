@@ -80,13 +80,13 @@ internal sealed class Workshop : IDisposable
             .On("verify", new Verification([new("H1", ScenarioStatus.Pass, "ok")]))
             .On("review", new Review(ReviewVerdict.Approve, "good", []))
             .On("review2", new Review(ReviewVerdict.Approve, "good", []))
-            .On("decide", Rule("A"))
+            .On("decide", new Rulings([Rule("A")]))
             .On("appeal", Rule("B"));
         return shop;
     }
 
     public static Ruling Rule(string choice, double confidence = 0.9, bool reversible = true, string hardStop = "none") =>
-        new(choice, "because", confidence, reversible, hardStop, "few");
+        new(1, choice, "because", confidence, reversible, hardStop, "few");
 
     public Task<RunResult> RunAsync(WorkItem? item = null) =>
         new Pipeline(Policy, new PromptBook(Path.Combine(FactoryHome, "prompts")), Agent, Processes, Root, _ => { }).RunAsync(item ?? Item);
