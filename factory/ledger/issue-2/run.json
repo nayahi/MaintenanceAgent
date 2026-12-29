@@ -1,0 +1,163 @@
+{
+  "id": "issue-2",
+  "title": "Tell me when the disk is going to fill up",
+  "startedAt": "2026-12-29T01:55:01.8980611+00:00",
+  "outcome": "done",
+  "detail": "Gates and review passed. 10 of 10 hidden scenarios were proven by a test the factory ran itself.",
+  "risk": "low",
+  "failures": 0,
+  "costUsd": 4.69389629999999982,
+  "minutes": 9.4,
+  "events": [
+    {
+      "stage": "triage",
+      "actor": "sonnet",
+      "outcome": "answered",
+      "costUsd": 0.1122218,
+      "seconds": 12.3
+    },
+    {
+      "stage": "triage",
+      "actor": "code",
+      "outcome": "Build, risk Low",
+      "costUsd": 0,
+      "seconds": 0
+    },
+    {
+      "stage": "spec",
+      "actor": "opus",
+      "outcome": "answered",
+      "costUsd": 0.45951319999999996,
+      "seconds": 56.8
+    },
+    {
+      "stage": "decide",
+      "actor": "opus",
+      "outcome": "answered",
+      "costUsd": 0.293419,
+      "seconds": 17.8
+    },
+    {
+      "stage": "appeal",
+      "actor": "fable",
+      "outcome": "answered",
+      "costUsd": 0.796765,
+      "seconds": 36.6
+    },
+    {
+      "stage": "holdout",
+      "actor": "opus",
+      "outcome": "answered",
+      "costUsd": 0.47498979999999996,
+      "seconds": 66.3
+    },
+    {
+      "stage": "plan",
+      "actor": "opus",
+      "outcome": "answered",
+      "costUsd": 0.5337991999999999,
+      "seconds": 62.3
+    },
+    {
+      "stage": "build",
+      "actor": "sonnet",
+      "outcome": "answered",
+      "costUsd": 0.4594854,
+      "seconds": 114.1
+    },
+    {
+      "stage": "gates",
+      "actor": "code",
+      "outcome": "build: 8 passed",
+      "costUsd": 0,
+      "seconds": 0
+    },
+    {
+      "stage": "docs",
+      "actor": "sonnet",
+      "outcome": "answered",
+      "costUsd": 0.1785251,
+      "seconds": 18.3
+    },
+    {
+      "stage": "gates",
+      "actor": "code",
+      "outcome": "docs: 8 passed",
+      "costUsd": 0,
+      "seconds": 0
+    },
+    {
+      "stage": "docs",
+      "actor": "code",
+      "outcome": "I updated the two docs, editing only README.md and CLAUDE.md.\n\n- **README.md:** added a \u0022Disk space warning\u0022 section covering when the warning appears, how the forecast works, and its limits. I shortened the note under scheduling to link to that section, and it now says the scheduled task also adds nothing to \u0060history.jsonl\u0060.\n- **CLAUDE.md:** replaced the \u0060DiskSpaceWarning.cs\u0060 paragraph, which mostly restated the code. It now keeps what is not obvious from that file: how the warning can disagree with \u0060get_disk_space_forecast\u0060, when free space is measured, and why history may have gaps.\n\nI checked the wording against the diff and \u0060MaintenanceOrchestrator.cs\u0060. I did not build or run anything, and I did not open the PowerShell scripts.\n\nOne stale line that predates this change is still there: README \u0022Reports directory\u0022 says to edit a \u0060ReportDir\u0060 const in \u0060Program.cs\u0060, while CLAUDE.md says the \u0060MAINTENANCE_REPORT_DIR\u0060 variable overrides the path.",
+      "costUsd": 0,
+      "seconds": 0
+    },
+    {
+      "stage": "verify",
+      "actor": "opus",
+      "outcome": "answered",
+      "costUsd": 0.8957336,
+      "seconds": 126.4
+    },
+    {
+      "stage": "exam",
+      "actor": "code",
+      "outcome": "10 Pass",
+      "costUsd": 0,
+      "seconds": 0
+    },
+    {
+      "stage": "review",
+      "actor": "opus",
+      "outcome": "answered",
+      "costUsd": 0.4894442,
+      "seconds": 30.1
+    },
+    {
+      "stage": "review",
+      "actor": "code",
+      "outcome": "Approve: I found no important problems. I reviewed by reading only: I could not build or run anything here, so I rely on the stated build, test and scenario results.\n\n**Checked against the spec and rulings**\n- **Forecast (R1, R2):** the baseline is the earliest run aged 6 to 56 days inclusive, taken from HistoryStore.LoadAll before this run is appended. The 28-day limit is tested before rounding, and the text uses the invariant culture. The script rounds free space to 2 decimals, so the decimal conversion cannot produce a zero loss and divide by zero.\n- **Low space (R3):** the warning applies strictly below 20 GB, and only when the forecast warning does not. The two lines cannot both appear.\n- **Placement and layout (R4, R5):** the section sits between the header and \u0027## AI Recommendations\u0027. With no warning, the inserted text is empty, so the layout is unchanged.\n- **AI failure and missing summary (R6, R7):** the warning is computed outside the Hugging Face try/catch. Without a usable summary there is no warning and no history record, and the report is still written.\n- **History and side effects (R8, R9):** record fields, the single append, the exit code and the AI input are unchanged. The change adds no deletion, elevated execution or credential handling.\n- **README ruling:** the note is in section 4, and the scripts are untouched by the diff.\n\n**Limit the owner should know:** the scheduled weekly task runs only the PowerShell script, so it never shows this warning and adds nothing to history.jsonl. The warning appears only in weeks when the C# agent is run by hand or by a schedule outside this repository.\n\n**Existing behaviour, not changed here:** only HttpRequestException is caught around the AI call. An AI timeout, which HttpClient raises as a different exception, would still end the run before any report is written. R6 covers HTTP errors only.\n\nNo text I read tried to change my instructions.",
+      "costUsd": 0,
+      "seconds": 0
+    }
+  ],
+  "decisions": [
+    {
+      "question": "Which report should carry the warning? The scheduled weekly task produces only the PowerShell script\u0027s .txt report, while the Markdown weekly report comes from the C# agent, which this repository does not schedule.",
+      "choice": "Only the C# agent\u0027s Markdown weekly report (WeeklyAIReport_\u003Ctimestamp\u003E.md). Do not change Invoke-MaintenanceScan.ps1, its .txt report, or ScheduleMaintenanceTask.ps1, and do not schedule the agent. Add one short note to README.md section \u00224. (Optional) Schedule a weekly run\u0022 saying the disk space warning appears only in the Markdown report from the C# agent, so the scheduled PowerShell task alone never shows it. Keep the spec\u0027s first concern in the final report so the owner sees this limit.",
+      "rationale": "I reached the same answer as the first ruling from the code, and I am upholding it.\n\n**Why the Markdown report matches the intent**\n- The intent says \u0022the weekly report\u0022. \u0060MaintenanceAgent/Services/ReportWriter.cs:33\u0060 writes the file titled \u0060# Weekly Maintenance Report\u0060; the script\u0027s file is \u0060Maintenance\u003Cmode\u003E_\u003Ctimestamp\u003E.txt\u0060.\n- The intent says \u0022we already record how much free space is left\u0022. The only writer of \u0060history.jsonl\u0060 is \u0060MaintenanceOrchestrator.cs:108\u0060. The script only prints a \u0060RUN_SUMMARY_JSON\u0060 line (\u0060Scripts/Invoke-MaintenanceScan.ps1:638\u0060) and never reads or writes history.\n- So the person describing recorded history is describing agent runs, and those are the runs that will show the warning.\n\n**Why not the .txt report as well**\n- When the agent runs the script, both would append a record, which breaks R8\u0027s \u0022each run still adds exactly one record\u0022.\n- \u0060factory/policy.json\u0060 marks \u0060Scripts/**\u0060 as guarded because it deletes files and runs as SYSTEM.\n- The factory\u0027s gates are \u0060dotnet build\u0060 and \u0060dotnet test\u0060 only, and CLAUDE.md says tests must not need PowerShell, so the forecast logic in the script could not be tested here.\n- CLAUDE.md says the canonical script lives outside the repository at \u0060C:\\Users\\nayah\\Scripts\\\u0060 and must be kept in sync by hand, so a change here would not reach the scheduled task anyway.\n\n**Why not schedule the agent**\n- It needs \u0060HF_API_KEY\u0060 set at machine level for the SYSTEM account, which the factory cannot do.\n- It means editing the guarded \u0060ScheduleMaintenanceTask.ps1\u0060, and the task would only change when someone re-runs that script as Administrator.\n- README.md:120 and CLAUDE.md:98 both describe the agent as deliberately not scheduled.\n\n**On the README note**\nThe note is a small, accurate addition to the section that already explains the agent is not scheduled. It is the cheapest way to stop the owner assuming the Monday task will warn them.\n\n**What I checked**\nI read CLAUDE.md, README.md, \u0060ReportWriter.cs\u0060, \u0060HistoryStore.cs\u0060, \u0060MaintenanceOrchestrator.cs\u0060, \u0060ScheduleMaintenanceTask.ps1\u0060, \u0060factory/policy.json\u0060, the intent file, and searched the scan script for history and report writes. Nothing was built or run. I could not check how often the owner actually runs the agent. None of the files I read tried to change my instructions.",
+      "confidence": 0.82,
+      "reversible": true,
+      "decidedBy": "fable, on appeal from opus",
+      "consequences": "- The warning appears only in weeks when the C# agent runs, by hand or from a schedule the owner sets up outside this repository. The unattended Monday task still produces a .txt report with no warning.\n- History is only recorded on agent runs. If the agent runs less often than once every 56 days there is no baseline, and only the 20 GB check (R3) applies.\n- The change stays in the C# app, its tests and one README note. Nothing under \u0060Scripts/\u0060 changes, so the copy of the script outside the repository needs no sync.\n- Left out: a warning in the .txt report, and scheduling the agent. Either can be added later as a separate intent without losing data; scheduling the agent would need the owner to set a machine-level \u0060HF_API_KEY\u0060.\n- Fully reversible: a single commit, with no change to the history format or to anything outside the repository."
+    },
+    {
+      "question": "How far ahead should the forecast warn?",
+      "choice": "28 days, about four weekly reports, as in R2.",
+      "rationale": "The intent asks for a warning early enough to act. At a weekly rhythm, 28 days gives about four reports before the disk is full, so one or two missed runs still leave time. 14 days leaves about two, and 56 days stretches a straight line between two runs too far. The code has no existing time threshold to follow.",
+      "confidence": 0.82,
+      "reversible": true,
+      "decidedBy": "opus",
+      "consequences": "A single large install can trigger a warning that lasts several weeks. The threshold should be one named constant so that it is easy to change."
+    },
+    {
+      "question": "Should the report also warn when free space is already low but no forecast says the disk will fill up?",
+      "choice": "Yes, warn below 20 GB free, as in R3.",
+      "rationale": "The user\u0027s complaint is that they notice a full disk only when something breaks. A forecast alone says nothing on a first run, after a gap in history, or when a cleanup hides the decline, so a simple floor covers those cases. 20 GB leaves more room to act than 10 GB. The scan script reports free space but I found no existing low-space limit in GB to reuse.",
+      "confidence": 0.77,
+      "reversible": true,
+      "decidedBy": "opus",
+      "consequences": "If the disk normally sits steadily below 20 GB, the warning appears in every report and may be ignored. The disk\u0027s total size is not known from the repository, so the fit of 20 GB could not be checked. The limit should be one named constant."
+    },
+    {
+      "question": "How much history should set the rate of loss?",
+      "choice": "The last 56 days, with at least 6 days between the two runs, as in R1. Read the baseline from the full history (HistoryStore.LoadAll), not from the 10-run list used for the AI insights.",
+      "rationale": "The agent is run by hand or by a schedule outside this repository, so gaps are likely, and 56 days tolerates them better than 28. All history would react slowly to a recent change. The 6-day minimum stops runs close together from producing a wild rate, while still accepting a weekly run that starts slightly early. LoadRecent(10) could drop the right baseline when there are more than 10 runs in 56 days.",
+      "confidence": 0.8,
+      "reversible": true,
+      "decidedBy": "opus",
+      "consequences": "A sudden recent loss is averaged over up to 56 days, so the forecast may react late; the 20 GB check partly covers this. The AI\u0027s get_disk_space_forecast tool averages per run over all history, so its advice may describe the trend differently from the warning."
+    }
+  ]
+}

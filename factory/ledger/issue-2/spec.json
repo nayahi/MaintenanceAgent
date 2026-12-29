@@ -1,0 +1,92 @@
+{
+  "summary": "The weekly Markdown report (WeeklyAIReport_\u003Ctimestamp\u003E.md) gains a disk space warning at the top. It appears when C: is forecast to be full within 28 days at its recent rate of loss, or when less than 20 GB is free now. When neither applies, the report stays as it is today. The forecast uses the free space already stored in history.jsonl plus this run\u0027s own figure. This specification is based on reading the code; nothing was built or run.",
+  "requirements": [
+    {
+      "id": "R1",
+      "text": "Forecast definition, used by the other requirements. \u0027Free now\u0027 is this run\u0027s own DriveFreeGBAfter, from the scan script\u0027s RUN_SUMMARY_JSON line. The \u0027baseline\u0027 is the record in history.jsonl with the earliest Timestamp among those from 6 to 56 days (inclusive) before this run\u0027s Timestamp. Scan-only and clean runs both count. \u0027Days left\u0027 = free now / ((baseline DriveFreeGBAfter - free now) / days between the two Timestamps), with fractional days kept. There is no forecast if no record falls in that range, or if free now is equal to or higher than the baseline."
+    },
+    {
+      "id": "R2",
+      "text": "Forecast warning. When days left is 28 or less, before rounding, the report contains this line: \u0060WARNING: C: has \u003Cfree\u003E GB free and is on course to be full in about \u003Cdays\u003E days. It lost \u003Clost\u003E GB over the last \u003Cspan\u003E days.\u0060 \u003Cfree\u003E is free now and \u003Clost\u003E is baseline minus free now, each with at most one decimal place, no trailing \u0060.0\u0060, and \u0060.\u0060 as the decimal separator whatever the system locale. \u003Cdays\u003E is days left and \u003Cspan\u003E is the days between the two Timestamps, each rounded to the nearest whole number. Example: a baseline of 100 GB 30 days ago and 40 GB now gives \u0060WARNING: C: has 40 GB free and is on course to be full in about 20 days. It lost 60 GB over the last 30 days.\u0060"
+    },
+    {
+      "id": "R3",
+      "text": "Low space warning. When free now is below 20 GB and R2 does not apply, the report contains the line \u0060WARNING: C: has only \u003Cfree\u003E GB free.\u0060, with \u003Cfree\u003E formatted as in R2. This includes a first run with no history and a run where free space is stable or growing. Example: 12.5 GB free with no history gives \u0060WARNING: C: has only 12.5 GB free.\u0060 Exactly 20 GB free does not trigger it. A report never contains both the R2 and the R3 line."
+    },
+    {
+      "id": "R4",
+      "text": "Placement. The R2 or R3 line appears under its own heading \u0060## Disk Space Warning\u0060, after the report\u0027s title, Generated and AI Model lines and before \u0060## AI Recommendations\u0060."
+    },
+    {
+      "id": "R5",
+      "text": "No false alarm. When neither R2 nor R3 applies, the report has no \u0060## Disk Space Warning\u0060 heading and no added text; its layout and sections are the same as today. Examples: 200 GB 30 days ago and 170 GB now (about 170 days left); 100 GB 30 days ago and 120 GB now; 50 GB now with no history; 50 GB now where the only recorded run is from 2 days ago with 60 GB."
+    },
+    {
+      "id": "R6",
+      "text": "The warning does not depend on the AI. If the Hugging Face request fails with an HTTP error, so that the report carries the \u0060(AI advice unavailable this run: ...)\u0060 placeholder, the warning still appears under the same conditions and with the same text."
+    },
+    {
+      "id": "R7",
+      "text": "If the scan output has no usable RUN_SUMMARY_JSON line, the report is still written, without a disk space warning, and the run is still not recorded in history, as today."
+    },
+    {
+      "id": "R8",
+      "text": "Existing history works without conversion. Records already in history.jsonl are used for the forecast, damaged lines are skipped, the fields written for each run are unchanged, and each run still adds exactly one record."
+    },
+    {
+      "id": "R9",
+      "text": "A disk space warning does not change the exit code (a completed run still returns 0), does not start any cleaning or plugin task, and does not change the scan text or the historical insights sent to the AI."
+    }
+  ],
+  "outOfScope": [
+    "Email, pop-up or other notifications, and printing the warning to the console.",
+    "Scheduling the C# agent, or changing Invoke-MaintenanceScan.ps1, its .txt report or ScheduleMaintenanceTask.ps1.",
+    "Drives other than C:.",
+    "Making the thresholds or time ranges configurable.",
+    "Charts, a forecast shown when there is no problem, or a note that there is too little history for a forecast.",
+    "Changing the get_disk_space_forecast tool or the historical insights text given to the AI.",
+    "Naming what is using the space, or cleaning automatically when space is low.",
+    "Recording total disk size in history or using a percentage threshold."
+  ],
+  "concerns": [
+    "The scheduled weekly task will not show this warning. ScheduleMaintenanceTask.ps1 runs only the PowerShell script, which writes a .txt report. The report with the warning, and history.jsonl, are written only when the C# agent runs, and CLAUDE.md says the agent is not itself scheduled. The user is warned only in weeks when the agent is run by hand or by a schedule outside this repository.",
+    "The intent says free space is recorded after every run. By reading the code, only C# agent runs with a usable RUN_SUMMARY_JSON line are recorded; scheduled script-only runs are not. Gaps in history can leave no baseline, in which case only the 20 GB check applies.",
+    "Free space is measured by the PowerShell script before plugin tasks run. With --task docker or --deep-clean, the warning can therefore describe the disk before that extra cleaning.",
+    "The forecast is a straight line between two runs. One large install can trigger a warning that lasts for several weeks, and one large cleanup inside the 56-day range can hide a real decline. The 20 GB check limits the second case.",
+    "The existing get_disk_space_forecast tool measures the average change per run over all history, not per day over recent weeks. The AI\u0027s advice may therefore describe the trend differently from the warning in the same report."
+  ],
+  "questions": [
+    {
+      "text": "Which report should carry the warning? The scheduled weekly task produces only the PowerShell script\u0027s .txt report, while the Markdown weekly report comes from the C# agent, which this repository does not schedule.",
+      "options": [
+        "Only the C# agent\u0027s Markdown weekly report (recommended; the requirements are written this way)",
+        "Also the PowerShell script\u0027s .txt report, which means the script must read and record history itself",
+        "Only the Markdown report, and also schedule the C# agent weekly"
+      ]
+    },
+    {
+      "text": "How far ahead should the forecast warn?",
+      "options": [
+        "28 days, about four weekly reports (recommended; used in R2)",
+        "14 days, fewer warnings but less time to act",
+        "56 days, earlier but more likely to be a false alarm"
+      ]
+    },
+    {
+      "text": "Should the report also warn when free space is already low but no forecast says the disk will fill up?",
+      "options": [
+        "Yes, below 20 GB (recommended; R3 is written this way)",
+        "Yes, below 10 GB",
+        "No, warn only from the forecast; this removes R3"
+      ]
+    },
+    {
+      "text": "How much history should set the rate of loss?",
+      "options": [
+        "The last 56 days, with at least 6 days between the two runs (recommended; used in R1)",
+        "The last 28 days, which reacts faster but gives no forecast when runs are more than four weeks apart",
+        "All recorded history, which is steadier but slow to notice a recent change"
+      ]
+    }
+  ]
+}
