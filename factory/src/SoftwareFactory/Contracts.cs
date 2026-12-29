@@ -47,7 +47,7 @@ public sealed record MapTicket(string Title, Question Question);
 public sealed record WayMap(string Destination, IReadOnlyList<MapTicket> Tickets, IReadOnlyList<string> OutOfScope);
 public sealed record ChildItem(string Title, string Body);
 public sealed record Route(IReadOnlyList<ChildItem> Items);
-public sealed record Rating(int Story, StoryKind Kind, Risk Risk, int Value, int Urgency, int RiskReduction, int Effort, int DuplicateOf, string Reason);
+public sealed record Rating(int Story, StoryKind Kind, Risk Risk, bool HarmsNow, int Value, int Urgency, int RiskReduction, int Effort, int DuplicateOf, string Reason);
 public sealed record Ratings(IReadOnlyList<Rating> Items);
 public sealed record Proposal(string Title, string Evidence, string Change);
 public sealed record Retro(string Summary, IReadOnlyList<Proposal> Proposals);
@@ -95,7 +95,7 @@ public static class Schema
             ("findings", List(Obj(("severity", OneOf<Severity>()), ("file", Text()), ("problem", Text()), ("fix", Text()))))),
         [typeof(WayMap)] = () => Obj(("destination", Text()), ("tickets", List(Obj(("title", Text()), ("question", Ask())))), ("outOfScope", List(Text()))),
         [typeof(Route)] = () => Obj(("items", List(Obj(("title", Text()), ("body", Text()))))),
-        [typeof(Ratings)] = () => Obj(("items", List(Obj(("story", Integer()), ("kind", OneOf<StoryKind>()), ("risk", OneOf<Risk>()),
+        [typeof(Ratings)] = () => Obj(("items", List(Obj(("story", Integer()), ("kind", OneOf<StoryKind>()), ("risk", OneOf<Risk>()), ("harmsNow", Flag()),
             ("value", Score()), ("urgency", Score()), ("riskReduction", Score()), ("effort", Score()), ("duplicateOf", Integer()), ("reason", Text()))))),
         [typeof(Retro)] = () => Obj(("summary", Text()), ("proposals", List(Obj(("title", Text()), ("evidence", Text()), ("change", Text()))))),
     };

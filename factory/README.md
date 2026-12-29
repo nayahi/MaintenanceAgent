@@ -58,7 +58,7 @@ From then on, put the label `factory:inbox` on an issue to have it rated and que
 A story starts in the inbox: a GitHub issue with the label `factory:inbox`, or a Jira story with the label `factory`. `intake` has a model rate each one, and code turns the ratings into labels:
 
 - **Risk** (`risk:low`, `medium`, `high`) decides how carefully a story is built. High brings a stronger builder and a second reviewer. The factory may raise it later, never lower it.
-- **Priority** (`priority:1` to `4`) decides the order. The score is (value + urgency + risk reduction) / effort. Incidents go first, and every two weeks of waiting count as one step up.
+- **Priority** (`priority:1` to `4`) decides the order. The score is (value + urgency + risk reduction) / effort. Incidents and code that does harm today go first, and every two weeks of waiting count as one step up.
 
 The two are kept apart on purpose: a dangerous fix can be the most urgent one. A label you set yourself is never changed.
 

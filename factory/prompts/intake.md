@@ -11,6 +11,8 @@ Return one rating for every story, with its number. Read enough of the code to j
 
 risk: anything that touches these is high: {{guarded}}
 
+harmsNow: whether the code as it is today does harm, by the same skill.
+
 duplicateOf: the number of the story or queued item that makes this one unnecessary, or 0.
 
 reason: one or two plain sentences for the person who wrote the story: what moved the scores, and what the risk is.

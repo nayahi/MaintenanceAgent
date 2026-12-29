@@ -100,6 +100,8 @@ public static class Panel
             return Results.BadRequest("Unknown value.");
         if (change.Priority is not null) await github.ReplaceLabelAsync(number, Priority.Label, change.Priority);
         if (change.Risk is not null) await github.ReplaceLabelAsync(number, "risk:", change.Risk);
+        // Being sent back to the inbox asks for a new opinion, so the old one must not stand in its way.
+        if (change.State == "inbox") foreach (var family in new[] { Priority.Label, "risk:" }) await github.ReplaceLabelAsync(number, family, null);
         if (change.State is not null) await github.ReplaceLabelAsync(number, "factory:", change.State);
         return Results.NoContent();
     }

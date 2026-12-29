@@ -83,14 +83,14 @@ public sealed class GitHub(IProcessRunner processes, string repository, string d
         catch (InvalidOperationException) { /* Someone removed the label first; that is what was wanted. */ }
     }
 
-    /// <summary>Sets one label of a family such as "risk:" and takes the others away.</summary>
-    public async Task ReplaceLabelAsync(int issue, string family, string value)
+    /// <summary>Sets one label of a family such as "risk:", or none, and takes the others away.</summary>
+    public async Task ReplaceLabelAsync(int issue, string family, string? value)
     {
         var now = JsonDocument.Parse(await CallAsync("GET", $"issues/{issue}/labels?per_page=100")).RootElement.EnumerateArray()
             .Select(l => l.GetProperty("name").GetString()!).Where(l => l.StartsWith(family, StringComparison.Ordinal)).ToList();
         if (now.Contains(Building)) throw new InvalidOperationException($"#{issue} is being built right now.");
-        await AddLabelsAsync(issue, family + value);
-        foreach (var old in now.Where(l => l != family + value)) await RemoveLabelAsync(issue, old);
+        if (value is not null) await AddLabelsAsync(issue, family + value);
+        foreach (var old in now.Where(l => value is null || l != family + value)) await RemoveLabelAsync(issue, old);
     }
 
     /// <summary>The newest thing the factory said about each issue, from the latest hundred comments.</summary>

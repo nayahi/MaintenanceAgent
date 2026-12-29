@@ -11,6 +11,10 @@ Risk and priority answer different questions. Priority says when to do the work.
 - **medium**: changes behaviour that people or other code rely on.
 - **low**: everything else, such as text, reports, additions nobody depends on yet.
 
+This is the danger of making the change. The danger of leaving things alone is a separate question:
+
+**Does it do harm now?** Yes only if the code as it stands can lose or expose somebody's data without them having asked for it, and you can name the place. Such work goes first, whatever it costs to fix.
+
 Judge the code that would change, not the tone of the request. Look it up. If two levels seem right, take the higher.
 
 ## The four scores

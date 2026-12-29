@@ -46,11 +46,11 @@ public sealed class Intake(Policy policy, PromptBook prompts, IAgent agent, GitH
         await github.CommentAsync(story.Number, string.Create(CultureInfo.InvariantCulture, $"""
             **Priority {priority}, {risk.ToString().ToLowerInvariant()} risk.** {rating.Reason}
 
-            | Kind | Value | Urgency | Risk reduction | Effort | Score |
-            | --- | ---: | ---: | ---: | ---: | ---: |
-            | {rating.Kind.ToString().ToLowerInvariant()} | {rating.Value} | {rating.Urgency} | {rating.RiskReduction} | {rating.Effort} | {Priority.Score(rating):0.0} |
+            | Kind | Harms now | Value | Urgency | Risk reduction | Effort | Score |
+            | --- | --- | ---: | ---: | ---: | ---: | ---: |
+            | {rating.Kind.ToString().ToLowerInvariant()} | {(rating.HarmsNow ? "yes" : "no")} | {rating.Value} | {rating.Urgency} | {rating.RiskReduction} | {rating.Effort} | {Priority.Score(rating):0.0} |
 
-            The score is (value + urgency + risk reduction) / effort. Priority decides when this is built, risk how carefully. To overrule either, change its label.
+            The score is (value + urgency + risk reduction) / effort. An incident, or code that does harm today, goes first whatever its score. Priority decides when this is built, risk how carefully. To overrule either, change its label.
             """));
         await github.MoveAsync(story.Number, GitHub.Inbox, GitHub.Ready);
         log(string.Create(CultureInfo.InvariantCulture, $"#{story.Number} priority {priority}, {risk} risk, score {Priority.Score(rating):0.0}: {story.Title}"));

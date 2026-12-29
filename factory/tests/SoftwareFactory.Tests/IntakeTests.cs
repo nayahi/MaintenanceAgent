@@ -46,18 +46,21 @@ public class PriorityTests
     [InlineData(3, 2, 1, 3, 3)]   // exactly 2
     [InlineData(1, 1, 1, 2, 4)]
     public void Cost_of_waiting_divided_by_size(int value, int urgency, int reduction, int effort, int expected) =>
-        Assert.Equal(expected, Priority.Of(new Rating(1, StoryKind.Feature, Risk.Low, value, urgency, reduction, effort, 0, ""), Rules));
+        Assert.Equal(expected, Priority.Of(new Rating(1, StoryKind.Feature, Risk.Low, false, value, urgency, reduction, effort, 0, ""), Rules));
 
     [Fact]
     public void Risk_changes_the_care_and_never_the_order()
     {
-        var safe = new Rating(1, StoryKind.Bug, Risk.Low, 5, 5, 3, 3, 0, "");
+        var safe = new Rating(1, StoryKind.Bug, Risk.Low, false, 5, 5, 3, 3, 0, "");
         Assert.Equal(Priority.Of(safe, Rules), Priority.Of(safe with { Risk = Risk.High }, Rules));
     }
 
-    [Fact]
-    public void An_incident_goes_first_however_large_it_is() =>
-        Assert.Equal(1, Priority.Of(new Rating(1, StoryKind.Incident, Risk.Low, 1, 1, 1, 13, 0, ""), Rules));
+    [Theory]
+    [InlineData(StoryKind.Incident, false, 1)]
+    [InlineData(StoryKind.Bug, true, 1)]
+    [InlineData(StoryKind.Bug, false, 4)]
+    public void Harm_goes_first_however_large_the_repair_is(StoryKind kind, bool harmsNow, int expected) =>
+        Assert.Equal(expected, Priority.Of(new Rating(1, kind, Risk.Low, harmsNow, 1, 1, 1, 13, 0, ""), Rules));
 
     [Theory]
     [InlineData(4, 13, 4)]
@@ -78,7 +81,7 @@ public class IntakeTests : IDisposable
     public void Dispose() => Environment.SetEnvironmentVariable("GITHUB_REPOSITORY", null);
 
     private static Rating Rate(int story, Risk risk = Risk.Low, int value = 5, int effort = 3, int duplicateOf = 0, StoryKind kind = StoryKind.Feature) =>
-        new(story, kind, risk, value, 3, 2, effort, duplicateOf, "Because.");
+        new(story, kind, risk, false, value, 3, 2, effort, duplicateOf, "Because.");
 
     private async Task<Workshop> TakeInAsync(bool withJira, params Rating[] ratings)
     {
@@ -216,6 +219,9 @@ public class IntakeTests : IDisposable
 
         (await http.SendAsync(Post("/api/signals/1", new { priority = "1", state = "parked" }))).EnsureSuccessStatusCode();
         Assert.Equal([GitHub.Parked, "priority:1", "risk:low"], story.Labels.Order());
+
+        (await http.SendAsync(Post("/api/signals/1", new { state = "inbox" }))).EnsureSuccessStatusCode();
+        Assert.Equal(GitHub.Inbox, Assert.Single(story.Labels)); // to be rated afresh
 
         (await http.SendAsync(Post("/api/signals", new { title = "New one", body = "" }))).EnsureSuccessStatusCode();
         Assert.Contains(GitHub.Inbox, _github.Issues[1].Labels);

@@ -2,7 +2,8 @@ namespace SoftwareFactory;
 
 /// <summary>
 /// Turns a model's ratings into an order of work. The formula is weighted shortest job first: what waiting
-/// costs, divided by the size of the job. Risk is absent on purpose: it decides how carefully, not when.
+/// costs, divided by the size of the job. The risk of making the change is absent on purpose: it decides how
+/// carefully, not when. Harm that the code does today is the opposite case, and no amount of effort may push it back.
 /// </summary>
 public static class Priority
 {
@@ -14,7 +15,7 @@ public static class Priority
 
     public static int Of(Rating rating, IntakeRules rules)
     {
-        if (rating.Kind == StoryKind.Incident) return 1;
+        if (rating.Kind == StoryKind.Incident || rating.HarmsNow) return 1;
         var score = Score(rating);
         return rules.Bands.TakeWhile(lowest => score < lowest).Count() + 1;
     }
