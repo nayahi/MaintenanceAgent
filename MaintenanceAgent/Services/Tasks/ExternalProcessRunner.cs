@@ -3,11 +3,14 @@ using System.Text;
 
 namespace MaintenanceAgent.Services.Tasks;
 
-// Generalizes PowerShellRunner's Process-wrapping pattern (stdout/stderr capture via
-// BeginOutputReadLine, WaitForExitAsync(ct)) to any executable, so DockerCleanupTask and
-// OneDriveFreeUpTask don't each duplicate it.
+// Starts, awaits and stops every program the app waits for (stdout/stderr capture via
+// BeginOutputReadLine), for PowerShellRunner and the plugin tasks alike. Cancelling the token stops
+// the program and what it started, so a run that ends early leaves no work going on.
 internal static class ExternalProcessRunner
 {
+    // Leaves room within the 30 seconds the app has to exit once the run is cancelled.
+    private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(10);
+
     public static async Task<(int ExitCode, string StdOut, string StdErr)> RunAsync(
         string fileName, string arguments, Action<string>? onOutputLine, CancellationToken ct)
     {
@@ -38,12 +41,40 @@ internal static class ExternalProcessRunner
             onOutputLine?.Invoke(e.Data);
         };
 
+        ct.ThrowIfCancellationRequested();
         process.Start();
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
-        await process.WaitForExitAsync(ct);
+        try
+        {
+            await process.WaitForExitAsync(ct);
+        }
+        catch (OperationCanceledException)
+        {
+            await StopAsync(process, fileName);
+            throw;
+        }
+        // A program that ended by itself just as the run was cancelled must not let the run go on.
+        ct.ThrowIfCancellationRequested();
 
         return (process.ExitCode, stdout.ToString(), stderr.ToString());
+    }
+
+    // Waits until the program has exited and its output is closed, which a program it started may
+    // still hold open. Never throws: the run's cancellation must get through whatever happens here.
+    private static async Task StopAsync(Process process, string fileName)
+    {
+        try
+        {
+            process.Kill(entireProcessTree: true);
+            using var limit = new CancellationTokenSource(StopTimeout);
+            await process.WaitForExitAsync(limit.Token);
+        }
+        catch (Exception)
+        {
+            Console.Error.WriteLine(
+                $"WARNING: could not stop {fileName}; it, or a program it started, may still be running.");
+        }
     }
 
     // Get-Command <name> equivalent: resolves an executable via PATH + PATHEXT. Returns null if

@@ -1,0 +1,222 @@
+{
+  "id": "issue-7",
+  "title": "A clean-up that times out keeps running in the background",
+  "startedAt": "2026-12-29T04:16:40.3333198+00:00",
+  "outcome": "done",
+  "detail": "Gates and review passed. 9 of 10 hidden scenarios were proven by a test the factory ran itself.",
+  "risk": "high",
+  "failures": 1,
+  "costUsd": 9.4257183999999997,
+  "minutes": 28.3,
+  "events": [
+    {
+      "stage": "triage",
+      "actor": "sonnet",
+      "outcome": "answered",
+      "costUsd": 0.1722357,
+      "seconds": 12.9
+    },
+    {
+      "stage": "triage",
+      "actor": "code",
+      "outcome": "Build, risk High",
+      "costUsd": 0,
+      "seconds": 0
+    },
+    {
+      "stage": "spec",
+      "actor": "opus",
+      "outcome": "answered",
+      "costUsd": 0.5102772,
+      "seconds": 45
+    },
+    {
+      "stage": "decide",
+      "actor": "opus",
+      "outcome": "answered",
+      "costUsd": 0.3621058,
+      "seconds": 23.4
+    },
+    {
+      "stage": "holdout",
+      "actor": "opus",
+      "outcome": "answered",
+      "costUsd": 0.7477465999999999,
+      "seconds": 96.7
+    },
+    {
+      "stage": "plan",
+      "actor": "opus",
+      "outcome": "answered",
+      "costUsd": 0.8201803999999999,
+      "seconds": 97.5
+    },
+    {
+      "stage": "build",
+      "actor": "sonnet",
+      "outcome": "answered",
+      "costUsd": 1.1157396000000002,
+      "seconds": 491.5
+    },
+    {
+      "stage": "gates",
+      "actor": "code",
+      "outcome": "build: failed checks not silenced",
+      "costUsd": 0,
+      "seconds": 0
+    },
+    {
+      "stage": "build",
+      "actor": "opus",
+      "outcome": "answered",
+      "costUsd": 1.4394137999999999,
+      "seconds": 309.9
+    },
+    {
+      "stage": "gates",
+      "actor": "code",
+      "outcome": "build: 9 passed",
+      "costUsd": 0,
+      "seconds": 0
+    },
+    {
+      "stage": "docs",
+      "actor": "sonnet",
+      "outcome": "answered",
+      "costUsd": 0.2800281,
+      "seconds": 23.9
+    },
+    {
+      "stage": "gates",
+      "actor": "code",
+      "outcome": "docs: 9 passed",
+      "costUsd": 0,
+      "seconds": 0
+    },
+    {
+      "stage": "docs",
+      "actor": "code",
+      "outcome": "I edited \u0060README.md\u0060 only. \u0060CLAUDE.md\u0060 already matched the parts of the change I compared it with, so I left it alone.\n\n- The text on the 15-minute limit and Ctrl\u002BC was buried in the \u0022Hugging Face request times out\u0022 entry. It now has its own Troubleshooting entry, headed by the two messages a user would search for. The old entry links to it.\n- The new entry adds the exact \u0060WARNING:\u0060 line, checked against \u0060ExternalProcessRunner.cs\u0060.\n- It adds that the app does not stop programs if it is ended another way. This rests on \u0060Program.cs\u0060 handling only the time limit and Ctrl\u002BC.\n- It adds two things that can be left half done. \u0060wuauserv\u0060 can stay stopped, checked against \u0060Scripts/Invoke-MaintenanceScan.ps1\u0060. Docker Desktop can stay closed, checked against \u0060DockerCleanupTask.cs\u0060.\n- Exit codes and messages are checked against \u0060Program.cs\u0060. The rule about saving history and the report is checked against \u0060MaintenanceOrchestrator.cs\u0060.\n\nI ran no code or tests. The behaviour on Windows, including closing the window and ending the app from Task Manager, was not tried.",
+      "costUsd": 0,
+      "seconds": 0
+    },
+    {
+      "stage": "verify",
+      "actor": "opus",
+      "outcome": "answered",
+      "costUsd": 1.1483385999999998,
+      "seconds": 233.8
+    },
+    {
+      "stage": "exam",
+      "actor": "code",
+      "outcome": "9 Pass, 1 Unverifiable",
+      "costUsd": 0,
+      "seconds": 0
+    },
+    {
+      "stage": "review",
+      "actor": "opus",
+      "outcome": "answered",
+      "costUsd": 0.6288724,
+      "seconds": 50.1
+    },
+    {
+      "stage": "review",
+      "actor": "code",
+      "outcome": "Approve: I found nothing that should hold up the merge. I reviewed by reading only and ran nothing.\n\nWhat I checked in the code:\n- **Every awaited program goes through one place.** pwsh, docker, wsl, reg and attrib all start through \u0060ExternalProcessRunner.RunAsync\u0060. It checks the token before starting, kills the process tree on cancellation, waits at most 10 seconds, prints one warning line if that fails, and always rethrows the cancellation. It checks the token again when a program ended by itself at the same moment.\n- **Docker Desktop is left alone.** The only other start in the app is Docker Desktop in \u0060DockerCleanupTask\u0060. It is not a descendant of any command that gets killed, so it keeps running, as decided.\n- **No further work after cancellation.** The orchestrator checks the token before each plugin task. An exception from a task in a cancelled run ends the run instead of becoming a FAILED outcome. A failure without cancellation is still reported as FAILED and the run continues.\n- **Nothing is saved for a cancelled run.** The token is checked once more before the history entry and the report. A timeout of the AI request alone still leads to a saved run.\n- **Exit paths.** Ctrl\u002BC gives code 130 and its own message, and the limit gives code 2 with the existing message. The first cause wins and later key presses are ignored.\n- **Design.** Moving \u0060PowerShellRunner\u0060 onto the existing runner removes a duplicate and gives the stopping rule one home. No unneeded abstraction was added.\n- **Tests and documentation.** The tests would catch the obvious regressions: descendants left alive, a next task starting, a cancelled run being saved, and leftovers of a normal run being killed. README and CLAUDE.md match the code.\n\nNot verified here:\n- Behaviour on real Windows with Docker, OneDrive or DISM.\n- The Windows branch of the Ctrl\u002BC test, which uses the kernel32 console calls.\n- The full 15-minute path.\n- A kill refused for lack of permission (H8). By reading, it leads to the warning line and then the normal cancellation exit.",
+      "costUsd": 0,
+      "seconds": 0
+    },
+    {
+      "stage": "review2",
+      "actor": "fable",
+      "outcome": "answered",
+      "costUsd": 2.2007802,
+      "seconds": 215.6
+    },
+    {
+      "stage": "review2",
+      "actor": "code",
+      "outcome": "Approve: No important defect found; three nits. I read the diff and the code around it but ran nothing here (no build, no tests, no Windows), so the Windows behaviour of the tree kill and of Ctrl\u002BC is judged from the code only.\n\nWhat I checked:\n- **One home for stopping (R1, R2, R3).** Every program the app waits for is started through \u0060ExternalProcessRunner.RunAsync\u0060: \u0060PowerShellRunner\u0060 and all \u0060docker\u0060, \u0060wsl\u0060, \u0060reg\u0060 and \u0060attrib\u0060 calls in the two tasks. No other \u0060Process.Start\u0060 exists apart from the Docker Desktop restart.\n- **Docker Desktop is left running (R11).** \u0060DockerCleanupTask\u0060 starts it directly, so it is a child of the app and not of any program the runner kills. The scan script also restarts Docker Desktop, but only under \u0060-IncludeConditional\u0060, which the app never passes.\n- **No further program or task (R4).** The runner checks the token before starting and again after a program ends by itself. The orchestrator checks before each task, and a task\u0027s exception is not turned into FAILED once the run is cancelled. The one unchecked start is the Docker Desktop restart straight after a \u0060Task.Delay(ct)\u0060; that gap is microseconds and I could not build a realistic failing case.\n- **Exit codes and messages (R6, R7, R9, R10).** Ctrl\u002BC gives 130 and \u0060Stopped by Ctrl\u002BC.\u0060; the limit gives 2 and the timeout message; the first cause wins. The stop step waits at most 10 seconds and never throws. Nothing is saved when the token is cancelled before the save step.\n- **Uncancelled runs (R12).** \u0060PowerShellRunner\u0060 gets the same start settings and the same output and exit-code mapping as before. An AI request timeout is still taken by the local catch.\n- **Tests.** The heartbeat test would fail if only the root process were killed, and the not-a-program test would fail without the check before start. The orchestrator tests cover both the throwing and non-throwing cancelled task.\n- **Docs (R13).** The README passage says programs are stopped on the limit or Ctrl\u002BC and that deleted files are not restored.\n\nDesign: reusing the existing runner for \u0060pwsh\u0060 removes a second copy of the start-and-wait knowledge, and the stop step is a single private method. No pattern was added without a need.\n\nNot verified: H8 (a kill that fails outright) remains read-only reasoning, as does the complete 15-minute path in \u0060Program.cs\u0060. No text in the intent, spec or files tried to change my role or the pass criteria.",
+      "costUsd": 0,
+      "seconds": 0
+    }
+  ],
+  "decisions": [
+    {
+      "question": "Does \u0022when the app stops\u0022 include the user pressing Ctrl\u002BC, or only the 15-minute limit? The title names only the timeout, but the second paragraph is general. R4, R5, R6, R9, R10 and R13 depend on this.",
+      "choice": "Both the 15-minute limit and Ctrl\u002BC. On either one the app stops the programs it started, and their descendants, before it exits. Ctrl\u002BC exits with code 130 and does not print the timeout message.",
+      "rationale": "The intent states a general rule: \u0022When the app stops, whatever it started should stop as well.\u0022 Program.cs has no CancelKeyPress handler, so Ctrl\u002BC today ends the app without any stopping step. PowerShellRunner starts pwsh with CreateNoWindow=true, so on Windows I expect the script not to receive the console\u0027s Ctrl\u002BC and to go on deleting files, which is the same defect as reported. This was not reproduced here. Both paths can use the run\u0027s one cancellation token, so the extra work is small, and factory/src/SoftwareFactory/Program.cs already handles Ctrl\u002BC this way with code 130. The limit-only option would win if the author wanted Ctrl\u002BC to drop the app while the clean-up goes on; nothing in the intent suggests that.",
+      "confidence": 0.92,
+      "reversible": true,
+      "decidedBy": "opus",
+      "consequences": "R4, R5, R6, R9, R10 and R13 stand. Program.cs needs a Ctrl\u002BC handler that cancels the run and must tell the two causes apart, because its catch block now prints the timeout message for every cancellation. RunTaskSafelyAsync must let cancellation of the run\u0027s token through. Exit can take a moment while programs are stopped, limited to 30 seconds by R9. Closing the window or killing the app from outside stays out of scope."
+    },
+    {
+      "question": "If the run ends early after the docker task has restarted Docker Desktop, should Docker Desktop be stopped too? The app did start it, but only to put back what the user had running.",
+      "choice": "Leave Docker Desktop running. Stop only the commands the app is waiting for, such as \u0060docker info\u0060, \u0060docker ... prune\u0060 and \u0060wsl\u0060.",
+      "rationale": "DockerCleanupTask closes Docker Desktop to compact its disk and starts it again to give the user back what they had. The restarted program does no clean-up work, so it is not the leftover work the issue complains about. Stopping it would leave the user worse off and could interrupt their containers. The literal text \u0022whatever it started should stop\u0022 does point the other way, and that is the main doubt. Stopping it would win if Docker Desktop continued the clean-up on its own, or if the author wants the literal rule without exceptions.",
+      "confidence": 0.87,
+      "reversible": true,
+      "decidedBy": "opus",
+      "consequences": "R11 stands. Stop the process trees of the individual commands; do not kill the app\u0027s own whole tree or use a kill-on-close job that covers the app, because either could take Docker Desktop down too. The Process.Start call for Docker Desktop stays outside the tracked programs. If the run ends after Docker Desktop was closed but before the restart, it stays closed, as today. A prune the Docker daemon has already accepted may still finish."
+    },
+    {
+      "question": "The intent mentions that a timed-out clean-up leaves nothing in the history. Should a run that ends early now be recorded?",
+      "choice": "No. A run that ends early adds no history entry and writes no report, as today.",
+      "rationale": "The intent mentions the missing history to show why unattended deletion is bad; its request is only that started programs stop. The script\u0027s results come from its RUN_SUMMARY_JSON line, so a script stopped before printing it leaves no category results or free-space figures to record. RunRecord has no status field and requires numeric free-space values, and past runs feed InsightsBuilder, DiskSpaceWarning and MaintenanceTools. A partial entry would need a format change or would distort those. Recording would win if the author reads \u0022nothing in the history\u0022 as a second defect; it can be added later as its own change.",
+      "confidence": 0.8,
+      "reversible": true,
+      "decidedBy": "opus",
+      "consequences": "R10 stands, and the history format and its readers do not change. Files deleted before the stop are not listed in history or in the Markdown report; the user sees only the timeout message, or exit code 130 after Ctrl\u002BC. This includes a run whose script finished but which was cancelled during a plugin task or the AI request. The README should say that files already deleted are not restored (R13), and can add that such a run is not recorded."
+    },
+    {
+      "question": "How should the Ctrl\u002BC test work on Windows, where a process has no direct way to send Ctrl\u002BC to one other process?",
+      "choice": "The test process leaves its own console, joins the app\u0027s hidden console, sends the Ctrl\u002BC event there and ignores it itself (chosen; needs four kernel32 calls in the test file, and the test process has no console afterwards)",
+      "rationale": "Assumed while building.",
+      "confidence": null,
+      "reversible": true,
+      "decidedBy": "builder",
+      "consequences": "Checked by the exam and the review."
+    },
+    {
+      "question": "What should a run stopped by Ctrl\u002BC print? The specification only rules out the timeout message.",
+      "choice": "One stderr line, \u0060Stopped by Ctrl\u002BC.\u0060 (chosen, as in the plan)",
+      "rationale": "Assumed while building.",
+      "confidence": null,
+      "reversible": true,
+      "decidedBy": "builder",
+      "consequences": "Checked by the exam and the review."
+    },
+    {
+      "question": "What happens when Ctrl\u002BC is pressed again while the app is still stopping its programs?",
+      "choice": "Further presses are ignored, and the first cause decides the exit code (chosen, as in the plan)",
+      "rationale": "Assumed while building.",
+      "confidence": null,
+      "reversible": true,
+      "decidedBy": "builder",
+      "consequences": "Checked by the exam and the review."
+    }
+  ],
+  "design": [
+    {
+      "problem": "PowerShellRunner.RunScanAsync (PowerShellRunner.cs:41-61) and ExternalProcessRunner.RunAsync (ExternalProcessRunner.cs:14-44) hold the same start, capture and wait code. Both abandon the process on cancellation, so the stopping rule would need two homes that must change together.",
+      "pattern": "none (reuse the existing method)",
+      "why": "With PowerShellRunner calling ExternalProcessRunner, the rules for not starting, stopping the tree, waiting and warning live in one method. The public PowerShellRunner can test that method with a stub, so no internals need to be exposed.",
+      "simpler": "Adding a kill to each of the two catch blocks is a smaller diff, but it duplicates the time limit, the warning and the race checks. A process-runner interface or a decorator would be too much: there is one implementation, and it can be tested with real stub programs."
+    },
+    {
+      "problem": "RunTaskSafelyAsync (MaintenanceOrchestrator.cs:140) turns every exception into a FAILED outcome, including cancellation of the run, so the loop goes on to the next task.",
+      "pattern": "none",
+      "why": "The run\u0027s token is the only reliable sign that the run is over, the same rule the AI catch already uses. Checking it in the catch and after each task covers tasks that throw something else or return normally during cancellation.",
+      "simpler": "Letting only OperationCanceledException through would miss a task that returns normally or fails with another exception as the run is cancelled. It would also abort the run for a cancellation that is not the run\u0027s own."
+    },
+    {
+      "problem": "Two causes now end the run through one token, but they need different exit codes and messages (Program.cs:93-104).",
+      "pattern": "none (one flag beside the existing CancellationTokenSource)",
+      "why": "The handler sets the flag only if the token is not yet cancelled, so the first cause decides. Ctrl\u002BC pressed while the app is stopping after the limit still ends with code 2. Everything below Program.cs sees one token and need not know the cause.",
+      "simpler": "A handler that only cancels the token is not enough, because Ctrl\u002BC would print the timeout message. A stop-reason type or a State pattern would be too much for two outcomes decided in one place."
+    }
+  ]
+}

@@ -77,10 +77,14 @@ if (args.Contains("--list-tasks", StringComparer.OrdinalIgnoreCase))
     return 0;
 }
 
-// Typo protection: warn about any --task name that doesn't match a registered task.
-var registeredNames = provider.GetServices<IMaintenanceTask>().Select(t => t.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-foreach (var requested in options.RequestedTaskNames.Where(n => !registeredNames.Contains(n)))
-    Console.Error.WriteLine($"WARNING: --task '{requested}' does not match any registered task. Run --list-tasks to see available names.");
+// Typo protection: stop on a missing or unknown --task value, before any scan or cleaning starts.
+var taskErrors = CliArgs.FindTaskErrors(args, provider.GetServices<IMaintenanceTask>().Select(t => t.Name));
+if (taskErrors.Count > 0)
+{
+    foreach (var error in taskErrors)
+        Console.Error.WriteLine(error);
+    return 1;
+}
 
 Log($"MaintenanceAgent starting");
 Log($"Mode:  {(options.CleanMode ? "CLEAN (will delete files)" : "SCAN ONLY (read-only)")}");
@@ -88,10 +92,27 @@ Log($"Model: {model}");
 
 using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(15));
 
+// Ctrl+C cancels the run as the limit does, so that started programs are stopped before the app
+// exits. Whichever comes first decides how the run ends; further presses change nothing.
+var interrupted = false;
+ConsoleCancelEventHandler onCtrlC = (_, e) =>
+{
+    e.Cancel = true;
+    if (cts.IsCancellationRequested) return;
+    interrupted = true;
+    cts.Cancel();
+};
+Console.CancelKeyPress += onCtrlC;
+
 try
 {
     var orchestrator = provider.GetRequiredService<MaintenanceOrchestrator>();
     return await orchestrator.RunAsync(options, cts.Token);
+}
+catch (OperationCanceledException) when (interrupted)
+{
+    Console.Error.WriteLine("Stopped by Ctrl+C.");
+    return 130;
 }
 catch (OperationCanceledException)
 {
@@ -108,6 +129,10 @@ catch (Exception ex)
 {
     Console.Error.WriteLine($"Unexpected error: {ex.Message}");
     return 3;
+}
+finally
+{
+    Console.CancelKeyPress -= onCtrlC;
 }
 
 static void Log(string message) =>

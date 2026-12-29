@@ -1,0 +1,79 @@
+{
+  "summary": "When \u0060--task\u0060 has no value, is followed by another \u0060--\u0060 flag, or names a task that does not exist, MaintenanceAgent prints an error to stderr and exits with code 1 before any scan, cleaning or plugin task starts. Valid command lines behave as they do today. This specification is based on reading the code; nothing was built or run.",
+  "requirements": [
+    {
+      "id": "R1",
+      "text": "Missing value. With HF_API_KEY set and \u0060--list-tasks\u0060 absent, the program writes the line \u0060ERROR: --task needs a task name. Run --list-tasks to see available names.\u0060 to stderr and exits with code 1 when any \u0060--task\u0060 on the command line (a) is the last argument, (b) is followed by an argument that starts with \u0060--\u0060, or (c) is followed by an empty or whitespace-only argument. Examples: \u0060--task\u0060; \u0060--clean --task\u0060; \u0060--task --clean\u0060; \u0060--task --deep-clean\u0060; \u0060--task --task docker\u0060; \u0060--task docker --task\u0060; \u0060--task \u0022\u0022\u0060."
+    },
+    {
+      "id": "R2",
+      "text": "Unknown name. With HF_API_KEY set and \u0060--list-tasks\u0060 absent, when a \u0060--task\u0060 value is present under R1 but matches no registered task (currently \u0060docker\u0060 and \u0060onedrive\u0060), the program writes \u0060ERROR: --task \u0027\u003Cvalue\u003E\u0027 does not match any registered task. Run --list-tasks to see available names.\u0060 to stderr, with \u003Cvalue\u003E as typed, and exits with code 1. This replaces the current \u0060WARNING:\u0060 line, after which the run continued. Example: \u0060--task dokcer\u0060. If several different unknown names are given, there is one such line for each."
+    },
+    {
+      "id": "R3",
+      "text": "Nothing starts after an R1 or R2 error. The PowerShell script is not launched, no plugin task runs, no Hugging Face request is sent, no report or \u0060history.jsonl\u0060 entry is written, and the \u0060MaintenanceAgent starting\u0060 line is not printed. This holds even when the same command line also contains \u0060--clean\u0060, \u0060--deep-clean\u0060 or a valid task, for example \u0060--clean --task dokcer\u0060, \u0060--deep-clean --task\u0060 and \u0060--task docker --task dokcer\u0060."
+    },
+    {
+      "id": "R4",
+      "text": "If one command line contains both an R1 fault and an R2 fault, for example \u0060--task dokcer --task\u0060, the program exits with code 1 and stderr contains at least one of the applicable error lines. Printing all of them is also acceptable."
+    },
+    {
+      "id": "R5",
+      "text": "The flag \u0060--task\u0060 is recognised regardless of letter case in R1 and R2, as it is today: \u0060--TASK --clean\u0060 gives the R1 error."
+    },
+    {
+      "id": "R6",
+      "text": "Valid uses are unchanged and produce no \u0060--task\u0060 error. \u0060--task docker\u0060 selects only docker and leaves the run in scan-only mode. \u0060--task docker --task onedrive\u0060 selects both. \u0060--task docker --clean\u0060 and \u0060--clean --task docker\u0060 select docker with clean mode on. Task names still match regardless of letter case, so \u0060--task DOCKER\u0060 is valid."
+    },
+    {
+      "id": "R7",
+      "text": "Command lines without \u0060--task\u0060 are unchanged: no arguments means scan only, \u0060--clean\u0060 means clean mode with no plugin tasks, and \u0060--deep-clean\u0060 means clean mode with every opt-in task."
+    },
+    {
+      "id": "R8",
+      "text": "With HF_API_KEY set, a command line containing \u0060--list-tasks\u0060 still prints the task list to stdout and exits with code 0, even if it also contains a faulty \u0060--task\u0060, for example \u0060--task --list-tasks\u0060 or \u0060--list-tasks --task dokcer\u0060."
+    },
+    {
+      "id": "R9",
+      "text": "When HF_API_KEY is not set, the existing \u0060ERROR: Environment variable \u0027HF_API_KEY\u0027 is not set.\u0060 message and exit code 1 are unchanged, whether or not \u0060--task\u0060 is also faulty. In that case a \u0060--task\u0060 error line is not required."
+    }
+  ],
+  "outOfScope": [
+    "Rejecting unknown flags or stray arguments in general, such as \u0060--claen\u0060 or \u0060foo\u0060.",
+    "Supporting the \u0060--task=docker\u0060 form.",
+    "Suggesting the closest task name for a typo, or printing the full task list inside the error.",
+    "Adding a \u0060--help\u0060 or usage screen.",
+    "Making \u0060--list-tasks\u0060 or argument checks work without HF_API_KEY.",
+    "Changing the exit codes or messages of any other failure.",
+    "Correcting the outdated statements in CLAUDE.md listed under concerns."
+  ],
+  "concerns": [
+    "The intent\u0027s description of \u0060--task --clean\u0060 does not match the code. CliArgs.Parse looks for \u0060--clean\u0060 anywhere in the arguments, so clean mode is switched on, and Program.cs prints a warning that \u0060--clean\u0060 matches no registered task. By reading, the clean run does happen and something is said. The requested outcome, an error and a stop before anything starts, is still clear, and the requirements follow it. One consequence is that \u0060--task --clean\u0060, which cleans today, will now refuse to run.",
+    "The intent is right that a trailing \u0060--task\u0060 is silently ignored: the parsing loop stops before the last argument.",
+    "R2 turns a deliberate warn-and-continue check (commented \u0027Typo protection\u0027 in Program.cs) into a stop. Any existing script or shortcut that passes an unknown task name will now fail with exit code 1.",
+    "CLAUDE.md does not conflict with the intent, but parts of it are outdated. It says there is no test project or CI config, while tests/MaintenanceAgent.Tests and .github/workflows exist. It also describes a hardcoded \u0060ReportDir\u0060 const in Program.cs, which is now derived from MAINTENANCE_REPORT_DIR or the user profile."
+  ],
+  "questions": [
+    {
+      "text": "Should a well-formed but unknown task name, such as \u0060--task dokcer\u0060, also stop the program? The title says \u0027missing or wrong value\u0027, but the examples only show a missing one, and today an unknown name gives a warning and the run continues.",
+      "options": [
+        "Yes, print an error and exit 1 (recommended; R2 is written this way)",
+        "No, keep the current warning and continue; only a missing value stops the program"
+      ]
+    },
+    {
+      "text": "Which exit code should a faulty \u0060--task\u0060 use? Program.cs already uses 1 for a missing HF_API_KEY, 2 for a timeout and 3 for API or unexpected errors.",
+      "options": [
+        "1, the same as the existing configuration error (recommended; used in R1 and R2)",
+        "A new code such as 4, so callers can tell a bad command line from a missing key"
+      ]
+    },
+    {
+      "text": "What should happen when \u0060--list-tasks\u0060 appears together with a faulty \u0060--task\u0060?",
+      "options": [
+        "List the tasks and exit 0, as today (recommended; R8 is written this way)",
+        "Print the \u0060--task\u0060 error and exit 1 without listing"
+      ]
+    }
+  ]
+}

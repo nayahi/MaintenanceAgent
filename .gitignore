@@ -11,3 +11,7 @@ appsettings.*.Local.json
 # Reports contain machine-specific paths and run history
 MaintenanceReports/
 *.jsonl
+
+# Software factory: run records of parked items and scratch space
+.factory/
+TestResults/

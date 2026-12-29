@@ -1,0 +1,37 @@
+{
+  "approach": "Validate every \u0060--task\u0060 in CliArgs, and make Program.cs stop on any error at the point where it warns today.\n\n1. Small refactoring first, in MaintenanceAgent/Services/CliArgs.cs. Move the \u0060--task\u0060 loop out of \u0060Parse\u0060 into a private helper, \u0060TaskValues(string[] args)\u0060. It returns one entry per \u0060--task\u0060 (case-insensitive, including one in last position): the value as typed, or null when the value is missing. Missing means no next argument, a next argument starting with \u0060--\u0060, or an empty or whitespace-only one. \u0060Parse\u0060 keeps its signature and builds \u0060RequestedTaskNames\u0060 from the non-null values, so \u0060--clean\u0060 can no longer be taken as a task name. The clean and deep-clean detection does not change, nor does MaintenanceRunOptions.\n\n2. Add \u0060public static IReadOnlyList\u003Cstring\u003E FindTaskErrors(string[] args, IEnumerable\u003Cstring\u003E registeredNames)\u0060 to CliArgs, using the same helper. It returns the exact R1 line once if any value is missing, plus one exact R2 line for each distinct unknown name (compared case-insensitively, printed as first typed). It returns an empty list when all is well. It does no I/O.\n\n3. In MaintenanceAgent/Program.cs, replace the \u0027Typo protection\u0027 WARNING loop (lines 80-83). Call \u0060FindTaskErrors\u0060 with the names from \u0060provider.GetServices\u003CIMaintenanceTask\u003E()\u0060, write each line to stderr and \u0060return 1\u0060 if there are any. The position stays the same: after the HF_API_KEY check (R9) and the \u0060--list-tasks\u0060 branch (R8), before the \u0060MaintenanceAgent starting\u0060 log and the orchestrator call (R3). Update the comment to say the program stops. Task names still come from DI, so a new plugin needs no change here.\n\n4. Tests:\n- Extend tests/MaintenanceAgent.Tests/CliArgsTests.cs with theories for all R1, R2, R4, R5, R6 and R7 examples. All command lines that combine a fault with \u0060--clean\u0060, \u0060--deep-clean\u0060 or a real task are tested only here, because \u0060FindTaskErrors\u0060 is pure.\n- Add tests/MaintenanceAgent.Tests/ProgramTests.cs, which starts the built MaintenanceAgent.dll with \u0060dotnet\u0060 from the test output directory. The child gets a dummy HF_API_KEY, or none for R9, and MAINTENANCE_REPORT_DIR set to a new temporary directory. Use ArgumentList so that an empty argument survives, read both output streams, and kill the child on a timeout. Cover \u0060--task\u0060, \u0060--task dokcer\u0060, \u0060--task --list-tasks\u0060, \u0060--list-tasks --task dokcer\u0060, and a faulty \u0060--task\u0060 without a key. For the error cases, assert the exit code, the exact stderr line, no \u0060MaintenanceAgent starting\u0060 in stdout, and no files in the report directory.\n\nThis plan comes from reading the code. Nothing was built or run.",
+  "rejected": [
+    "Make \u0060CliArgs.Parse\u0060 throw or return a result type with errors. It changes a signature the existing tests use, and Parse does not know the registered task names, so the unknown-name check would still live elsewhere.",
+    "Add an Errors property to MaintenanceRunOptions. That record is passed to the orchestrator and the task factory, which should never see an invalid command line.",
+    "Put all the checks inline in Program.cs. It is the smallest diff, but the fault rules could then only be tested by starting the program, which is unsafe for command lines containing \u0060--clean\u0060 or \u0060--task docker\u0060.",
+    "Validate before the HF_API_KEY check or before building the service provider. This would change which error appears first (R9), bypass the \u0060--list-tasks\u0060 precedence (R8), or need a second hardcoded list of task names.",
+    "Adopt a library such as System.CommandLine. It adds a dependency and changes the handling of unknown flags and help, which the specification puts out of scope."
+  ],
+  "risks": [
+    "\u0060--task --clean\u0060 cleans today and will now refuse to run, and scripts that pass an unknown task name will now exit 1. Both are intended by the rulings. The R1 and R2 theories pin this behaviour.",
+    "Valid command lines could be rejected by mistake, for example \u0060--task DOCKER\u0060 or \u0060--clean --task docker\u0060. Theories asserting an empty error list and the expected parsed options for every R6 and R7 example would fail.",
+    "Process tests could do real harm if the stop ever regressed, because release.yml also runs this test project on Windows. They must therefore never pass \u0060--clean\u0060, \u0060--deep-clean\u0060, \u0060docker\u0060 or \u0060onedrive\u0060. With \u0060--task\u0060 or \u0060--task dokcer\u0060, a regression could at worst start a read-only scan and send a Hugging Face request with a dummy key; the timeout limits that.",
+    "As a result, R3\u0027s combined examples, such as \u0060--clean --task dokcer\u0060, are proven in two parts: the unit test shows an error is returned, and the process test shows that any error stops the program. No single test runs those exact command lines end to end.",
+    "Process tests depend on MaintenanceAgent.dll and its runtimeconfig.json being copied to the test output. Both exist in the current Debug output on this machine; other configurations were not checked. A missing file would make these tests fail visibly.",
+    "Moving the check above the \u0060--list-tasks\u0060 branch or the key check would break R8 or R9. The process tests for those cases would fail. release.yml also runs the published program with \u0060--list-tasks\u0060.",
+    "CliArgs.cs is listed as guarded in factory/policy.json, so this change is treated as high risk and needs two reviewers. It is not a frozen path."
+  ],
+  "slices": [
+    {
+      "title": "Stop with exit code 1 when --task has a missing or unknown value",
+      "goal": "Extract the shared \u0060--task\u0060 value reader in CliArgs, add the pure \u0060FindTaskErrors\u0060 check, and replace the warning in Program.cs with error lines on stderr and \u0060return 1\u0060 before anything starts. Include unit tests for all fault and valid-use rules, and process tests for exit codes, output and the precedence of \u0060--list-tasks\u0060 and HF_API_KEY.",
+      "requirementIds": [
+        "R1",
+        "R2",
+        "R3",
+        "R4",
+        "R5",
+        "R6",
+        "R7",
+        "R8",
+        "R9"
+      ]
+    }
+  ],
+  "questions": []
+}

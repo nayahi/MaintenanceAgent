@@ -1,0 +1,99 @@
+{
+  "summary": "When a run ends early, by the 15-minute limit or by Ctrl\u002BC, the app first stops every program it started that is still running, including the programs those started. This covers the PowerShell scan/clean script and the commands run by the docker and onedrive tasks. No further program or plugin task starts afterwards. The timeout message, exit code 2 and the absence of a history entry or report stay as they are. Docker Desktop, which the docker task restarts for the user, is not stopped.",
+  "requirements": [
+    {
+      "id": "R1",
+      "text": "When the 15-minute limit is reached while the PowerShell script is running, in scan or clean mode, the PowerShell process the app started is no longer running by the time the app exits."
+    },
+    {
+      "id": "R2",
+      "text": "When the limit is reached while a command started by a plugin task is running (for example \u0060docker\u0060, \u0060wsl\u0060, \u0060reg\u0060 or \u0060attrib\u0060), that process is no longer running by the time the app exits."
+    },
+    {
+      "id": "R3",
+      "text": "Stopping a program under R1, R2 or R5 also stops the programs it started, directly or through other programs, that are still running as its descendants. Example: a \u0060docker\u0060 or \u0060Dism.exe\u0060 process launched by the PowerShell script is gone when the app exits."
+    },
+    {
+      "id": "R4",
+      "text": "Once the limit is reached or Ctrl\u002BC is pressed, the app starts no further program and no further plugin task. Example: with \u0060--deep-clean\u0060, if the run is cancelled during the docker task, the onedrive task does not run and neither \u0060reg\u0060 nor \u0060attrib\u0060 is started."
+    },
+    {
+      "id": "R5",
+      "text": "When the user presses Ctrl\u002BC while a program started by the app is running, that program is no longer running by the time the app exits."
+    },
+    {
+      "id": "R6",
+      "text": "A run ended by Ctrl\u002BC exits with code 130 and does not print \u0060Operation timed out after 15 minutes.\u0060"
+    },
+    {
+      "id": "R7",
+      "text": "A run that reaches the limit still prints \u0060Operation timed out after 15 minutes.\u0060 to stderr and exits with code 2, whichever program was running, and also when that program ended by itself at the same moment."
+    },
+    {
+      "id": "R8",
+      "text": "If a program cannot be stopped, the app prints one line to stderr that names the program and says it may still be running."
+    },
+    {
+      "id": "R9",
+      "text": "A failure to stop a program does not change how the run ends: the app still exits within 30 seconds of the limit or Ctrl\u002BC, with the message and exit code from R6 or R7."
+    },
+    {
+      "id": "R10",
+      "text": "A run ended by the limit or by Ctrl\u002BC before its results are saved adds no line to \u0060history.jsonl\u0060 and writes no \u0060WeeklyAIReport_*.md\u0060, as today."
+    },
+    {
+      "id": "R11",
+      "text": "Docker Desktop started by the docker task is not stopped when the run ends early. The \u0060docker info\u0060 command that checks whether it is ready is stopped as in R2."
+    },
+    {
+      "id": "R12",
+      "text": "Runs that are not cancelled behave as before: the script and task commands run to completion, their output and exit codes are captured the same way, and nothing they leave running is stopped by the app. A plugin task that fails for another reason is still reported as FAILED while the rest of the run continues, and a timeout of the AI request alone still produces a history entry, a report and exit code 0."
+    },
+    {
+      "id": "R13",
+      "text": "The README passage on the 15-minute limit says that programs started by the app are stopped when the limit is reached or Ctrl\u002BC is pressed, and that files already deleted are not restored."
+    }
+  ],
+  "outOfScope": [
+    "Recording a cancelled run, or what it deleted so far, in history.jsonl or a report.",
+    "Changing the 15-minute limit or making it configurable.",
+    "Undoing or resuming a partly finished clean-up.",
+    "Stopping child programs when the app itself is killed from outside: Task Manager, closing the console window, logoff, shutdown or a crash.",
+    "Restoring state that an interrupted step leaves behind, such as restarting Docker Desktop or the Windows Update service.",
+    "Changes to Invoke-MaintenanceScan.ps1 or to the weekly scheduled task, which runs that script without this app.",
+    "Separate time limits for each script category or plugin task.",
+    "Stopping work done by services the app did not start, such as the Docker daemon, Windows servicing or the OneDrive client."
+  ],
+  "concerns": [
+    "Stopping the \u0060docker\u0060 command does not guarantee that the Docker daemon abandons a prune it already accepted. Likewise, Windows servicing may continue work requested by \u0060Dism.exe\u0060, and OneDrive keeps dehydrating files already marked. The app did not start those services, so this change cannot promise that they stop.",
+    "Stopping mid-step can leave things half done. The script stops the Windows Update service (\u0060wuauserv\u0060) before clearing its download cache and starts it afterwards; a stop in between leaves it stopped. If the docker task is cancelled after closing Docker Desktop but before restarting it, Docker Desktop stays closed; that is already the case today.",
+    "MaintenanceOrchestrator.RunTaskSafelyAsync catches every exception, including cancellation. Today a task cancelled by the limit is recorded as a failed task and the loop goes on to the next one, which can start another program. R4 needs that to change. CLAUDE.md requires cancellation of the run\u0027s token to propagate, so R4 agrees with it.",
+    "A program whose parent has already exited may no longer be recognisable as a descendant. R3 therefore covers only programs still connected to the one the app started.",
+    "CLAUDE.md forbids tests that need PowerShell, Docker or OneDrive or that run a plugin task. R1, R3 and R4 can be tested with stand-in programs and tasks, but the behaviour with real Docker, OneDrive and DISM needs a manual check on Windows. The limit is fixed at 15 minutes in Program.cs, so an automated test of the complete timeout path would have to wait that long.",
+    "This specification is based on reading the code. Nothing was run, and the reported leftover process was not reproduced here."
+  ],
+  "questions": [
+    {
+      "text": "Does \u0022when the app stops\u0022 include the user pressing Ctrl\u002BC, or only the 15-minute limit? The title names only the timeout, but the second paragraph is general. R4, R5, R6, R9, R10 and R13 depend on this.",
+      "options": [
+        "Both the limit and Ctrl\u002BC (recommended; the requirements assume this)",
+        "Only the 15-minute limit; Ctrl\u002BC stays as it is today"
+      ]
+    },
+    {
+      "text": "If the run ends early after the docker task has restarted Docker Desktop, should Docker Desktop be stopped too? The app did start it, but only to put back what the user had running.",
+      "options": [
+        "Leave Docker Desktop running (recommended; R11 assumes this)",
+        "Stop Docker Desktop as well, since the app started it"
+      ]
+    },
+    {
+      "text": "The intent mentions that a timed-out clean-up leaves nothing in the history. Should a run that ends early now be recorded?",
+      "options": [
+        "No, stopping the programs is enough and history stays as it is (recommended; R10 assumes this)",
+        "Yes, add a history entry that marks the run as timed out, without freed amounts",
+        "Yes, add a history entry and also write a report with the output captured so far"
+      ]
+    }
+  ]
+}

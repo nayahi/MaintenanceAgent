@@ -1,0 +1,7 @@
+<Project>
+  <!-- Loaded by the "design limits" gate in policy.json only. Ordinary builds do not see it. -->
+  <ItemGroup>
+    <EditorConfigFiles Include="$(MSBuildThisFileDirectory)design.globalconfig" />
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)CodeMetricsConfig.txt" />
+  </ItemGroup>
+</Project>

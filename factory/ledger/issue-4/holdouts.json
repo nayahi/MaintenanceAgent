@@ -1,0 +1,84 @@
+{
+  "scenarios": [
+    {
+      "id": "H1",
+      "requirementId": "R1, R2, R3, R4",
+      "title": "A timed-out first request still gives a full report, a history entry and exit code 0",
+      "given": "MaintenanceOrchestrator is built in-process with a stub pwsh, a temporary report directory, no plugin tasks and CleanMode: false in the options. The stub prints \u0027C: scan text\u0027 and a RUN_SUMMARY_JSON line with Timestamp 2026-06-01T09:00:00Z, CleanMode true, DriveFreeGBBefore 10, DriveFreeGBAfter 12.5, TotalReclaimableMB 2560 and one category (\u0027npm cache\u0027, \u0027Safe\u0027, ScannedMB 2560, FreedMB 2500). history.jsonl already holds one record dated 30 days before that timestamp with DriveFreeGBAfter 100. The HttpClient has Timeout = 300 ms and a fake handler that records each request and then waits forever on the CancellationToken it receives. The token passed to RunAsync is never cancelled.",
+      "when": "RunAsync is awaited with Console.Out and Console.Error captured.",
+      "then": "It returns 0 and the handler saw exactly 1 request. Stderr has exactly one line starting \u0027Hugging Face API error: \u0027; the text after that prefix is \u003Creason\u003E, which is not empty and contains \u0027HttpClient.Timeout\u0027 (the unmodified .NET message). Stderr does not contain \u0027Operation timed out after 15 minutes.\u0027. Stdout contains \u0027(AI advice unavailable this run: \u003Creason\u003E)\u0027 after the \u0027AI RECOMMENDATIONS\u0027 heading. Exactly one WeeklyAIReport_*.md exists. It contains \u0027**AI Model:** none\u0027, \u0027(AI advice unavailable this run: \u003Creason\u003E)\u0027 under \u0027## AI Recommendations\u0027, \u0027C: scan text\u0027 under \u0027## Raw Scan Output\u0027, the \u0027## Historical Insights (fed to the AI for this run)\u0027 section with \u0027HISTORICAL DATA FROM 1 PAST RUN(S)\u0027, and under \u0027## Disk Space Warning\u0027 the text \u0027WARNING: C: has 12.5 GB free and is on course to be full in about 4 days. It lost 87.5 GB over the last 30 days.\u0027. HistoryStore.LoadAll() returns 2 records. The new one has CleanMode true, Model \u0027none\u0027, DriveFreeGBBefore 10, DriveFreeGBAfter 12.5, TotalReclaimableMB 2560, the single \u0027npm cache\u0027 category with FreedMB 2500, and Advice exactly equal to \u0027(AI advice unavailable this run: \u003Creason\u003E)\u0027."
+    },
+    {
+      "id": "H2",
+      "requirementId": "R5",
+      "title": "A timeout after a tool call is handled the same way",
+      "given": "The in-process setup uses a stub scan with a valid RUN_SUMMARY_JSON line, an empty history and an HttpClient with Timeout = 1 second. The fake handler answers request 1 at once with HTTP 200 and body {\u0022choices\u0022:[{\u0022index\u0022:0,\u0022message\u0022:{\u0022role\u0022:\u0022assistant\u0022,\u0022content\u0022:null,\u0022tool_calls\u0022:[{\u0022id\u0022:\u0022call_1\u0022,\u0022type\u0022:\u0022function\u0022,\u0022function\u0022:{\u0022name\u0022:\u0022get_disk_space_forecast\u0022,\u0022arguments\u0022:\u0022{}\u0022}}]},\u0022finish_reason\u0022:\u0022tool_calls\u0022}]}. It holds every later request forever, honouring the CancellationToken it receives.",
+      "when": "RunAsync is awaited with a token that is never cancelled and with stderr captured.",
+      "then": "It returns 0. The handler saw exactly 2 requests, and the second contains a message with role \u0027tool\u0027 and tool_call_id \u0027call_1\u0027. Stderr contains \u0027Hugging Face API error: \u003Creason\u003E\u0027 with a non-empty \u003Creason\u003E. Exactly one report exists, with \u0027**AI Model:** none\u0027 and \u0027(AI advice unavailable this run: \u003Creason\u003E)\u0027. history.jsonl has exactly 1 record, with Model \u0027none\u0027 and that same placeholder as Advice."
+    },
+    {
+      "id": "H3",
+      "requirementId": "R5, R8",
+      "title": "model_not_supported moves to the fallback, but a timeout there does not move on again",
+      "given": "The in-process setup uses a stub scan with a valid RUN_SUMMARY_JSON line, an empty history, HuggingFaceClient with its default model and an HttpClient with Timeout = 1 second. The fake handler answers request 1 at once with HTTP 400 and body {\u0022error\u0022:{\u0022message\u0022:\u0022not supported\u0022,\u0022type\u0022:\u0022invalid_request_error\u0022,\u0022param\u0022:\u0022model\u0022,\u0022code\u0022:\u0022model_not_supported\u0022}}. It holds request 2 forever, honouring its CancellationToken. It would answer any request 3 with HTTP 200 and content \u0027Should never be used.\u0027.",
+      "when": "RunAsync is awaited with a token that is never cancelled and with stderr captured.",
+      "then": "It returns 0. The handler saw exactly 2 requests: the first with model \u0027zai-org/GLM-5.2\u0027, the second with model \u0027openai/gpt-oss-120b\u0027. Stderr contains \u0027Hugging Face API error: \u003Creason\u003E\u0027. The only report has \u0027**AI Model:** none\u0027 and \u0027(AI advice unavailable this run: \u003Creason\u003E)\u0027, and does not contain \u0027Should never be used.\u0027. history.jsonl has exactly 1 record, with Model \u0027none\u0027 and the same placeholder."
+    },
+    {
+      "id": "H4",
+      "requirementId": "R1, R2, R3, R4",
+      "title": "A response that starts but stalls in the body counts as a timeout",
+      "given": "The in-process setup uses a stub scan with a valid RUN_SUMMARY_JSON line, an empty history and an HttpClient with Timeout = 500 ms. The fake handler returns HTTP 200 headers at once. Its custom HttpContent never finishes writing the body, waiting on the CancellationToken given to SerializeToStreamAsync(Stream, TransportContext, CancellationToken).",
+      "when": "RunAsync is awaited with a token that is never cancelled and with stderr captured.",
+      "then": "It returns 0 and the handler saw exactly 1 request. Stderr contains \u0027Hugging Face API error: \u003Creason\u003E\u0027 with a non-empty \u003Creason\u003E. Exactly one report exists, with \u0027**AI Model:** none\u0027 and \u0027(AI advice unavailable this run: \u003Creason\u003E)\u0027. history.jsonl has exactly 1 record, with Model \u0027none\u0027 and the same placeholder."
+    },
+    {
+      "id": "H5",
+      "requirementId": "R3",
+      "title": "Plugin results are kept after a timeout, and a scan without a summary still gets a report",
+      "given": "Two separate runs, each with its own temporary directory, an empty history, an HttpClient with Timeout = 300 ms and a handler that never answers but honours its CancellationToken. Run A: the scan emits a valid RUN_SUMMARY_JSON line with one category (\u0027npm cache\u0027, \u0027Safe\u0027, ScannedMB 100, FreedMB null). A fake IMaintenanceTaskFactory supplies one harmless in-memory task returning MaintenanceTaskOutcome(\u0027Fake task\u0027, \u0027Plugin\u0027, ScannedMB 300, FreedMB 250, Success true, Log \u0027fake done\u0027). Run B: the scan prints only \u0027C: scan text\u0027 and the malformed line \u0027RUN_SUMMARY_JSON:{not json\u0027, with no plugin tasks.",
+      "when": "RunAsync is awaited for each run with a token that is never cancelled.",
+      "then": "Both return 0, and each directory holds exactly one WeeklyAIReport_*.md with \u0027**AI Model:** none\u0027 and text starting \u0027(AI advice unavailable this run: \u0027. Run A: history has exactly 1 record with Model \u0027none\u0027 and exactly two categories in this order: \u0027npm cache\u0027 (ScannedMB 100, FreedMB null), then \u0027Fake task\u0027 (Type \u0027Plugin\u0027, ScannedMB 300, FreedMB 250). Its report contains \u0027[Fake task] OK: fake done\u0027. Run B: HistoryStore.LoadAll() returns 0 records, and the report contains \u0027C: scan text\u0027."
+    },
+    {
+      "id": "H6",
+      "requirementId": "R6",
+      "title": "Cancelling the overall run during an AI request stops it",
+      "given": "The in-process setup uses a stub scan with a valid RUN_SUMMARY_JSON line and an empty history. The HttpClient has Timeout = 60 seconds. When the fake handler receives its first request, it cancels the CancellationTokenSource whose token was passed to RunAsync, then waits forever on the CancellationToken it received.",
+      "when": "RunAsync is awaited with stdout and stderr captured.",
+      "then": "RunAsync throws OperationCanceledException or a subclass (use Assert.ThrowsAnyAsync) and returns no exit code. The handler saw exactly 1 request. No WeeklyAIReport_*.md exists and HistoryStore.LoadAll() returns 0 records. Neither stdout nor stderr contains \u0027(AI advice unavailable this run:\u0027 or \u0027Hugging Face API error:\u0027."
+    },
+    {
+      "id": "H7",
+      "requirementId": "R6",
+      "title": "Overall cancellation wins when a real request timeout arrives at the same moment",
+      "given": "The in-process setup uses a stub scan with a valid RUN_SUMMARY_JSON line and an empty history. HuggingFaceClient receives a test subclass of HttpClient that overrides SendAsync(HttpRequestMessage, CancellationToken). On its first call the override cancels the CancellationTokenSource whose token was passed to RunAsync, then throws new TaskCanceledException(\u0022request timeout\u0022, new TimeoutException(\u0022request timeout\u0022)), the same exception shape HttpClient uses for its own timeout.",
+      "when": "RunAsync is awaited with stdout and stderr captured.",
+      "then": "RunAsync throws OperationCanceledException or a subclass (use Assert.ThrowsAnyAsync). SendAsync was called exactly once. No WeeklyAIReport_*.md exists and HistoryStore.LoadAll() returns 0 records. Neither stdout nor stderr contains \u0027(AI advice unavailable this run:\u0027."
+    },
+    {
+      "id": "H8",
+      "requirementId": "R6",
+      "title": "A run cancelled before the AI request stops without a record",
+      "given": "The in-process setup uses a stub scan with a valid RUN_SUMMARY_JSON line and an empty history. A fake IMaintenanceTaskFactory supplies one harmless in-memory task that cancels the CancellationTokenSource whose token was passed to RunAsync, then returns a successful MaintenanceTaskOutcome. The HttpClient has Timeout = 60 seconds and a handler that calls ThrowIfCancellationRequested on its CancellationToken and would otherwise answer HTTP 200 with content \u0027Keep it tidy.\u0027.",
+      "when": "RunAsync is awaited with stdout captured.",
+      "then": "RunAsync throws OperationCanceledException or a subclass (use Assert.ThrowsAnyAsync). No WeeklyAIReport_*.md exists, HistoryStore.LoadAll() returns 0 records, and stdout contains neither \u0027Keep it tidy.\u0027 nor \u0027(AI advice unavailable this run:\u0027."
+    },
+    {
+      "id": "H9",
+      "requirementId": "R7",
+      "title": "Ctrl\u002BC during an AI request ends the program at once",
+      "given": "Linux only. The built program is started as a child process with \u0027dotnet \u003CMaintenanceAgent.dll\u003E\u0027 and no arguments (scan only). Its environment has HF_API_KEY=dummy-key, MAINTENANCE_REPORT_DIR set to an empty temporary directory, and MAINTENANCE_PWSH_PATH set to an executable shell stub, stored outside that directory, that prints \u0027C: scan text\u0027 and a valid RUN_SUMMARY_JSON line. HTTPS_PROXY points to http://127.0.0.1:\u003Cport\u003E, where a test TcpListener accepts connections but never replies, so nothing leaves the machine. ALL_PROXY and NO_PROXY, in upper and lower case, and lower-case https_proxy are removed.",
+      "when": "The test waits until the listener has accepted a connection, which shows that the AI request is in progress, then sends SIGINT to the child process (kill -INT \u003Cpid\u003E).",
+      "then": "The process exits within 10 seconds of the signal, well before the 90-second request timeout, with a non-zero exit code. Stdout and stderr contain neither \u0027(AI advice unavailable this run:\u0027 nor \u0027Hugging Face API error:\u0027 nor \u0027Report saved:\u0027. The report directory contains no WeeklyAIReport_*.md and no history.jsonl."
+    },
+    {
+      "id": "H10",
+      "requirementId": "R8",
+      "title": "HTTP errors, network failures and fallback successes behave as before",
+      "given": "Three separate runs, each with its own temporary directory, a stub scan with a valid RUN_SUMMARY_JSON line, an empty history and an HttpClient with Timeout = 30 seconds. Run A: the handler answers HTTP 402 with body \u0027credits depleted\u0027. Run B: the handler throws HttpRequestException(\u0027connection refused\u0027). Run C: the handler answers request 1 with HTTP 400 and body {\u0022error\u0022:{\u0022message\u0022:\u0022not supported\u0022,\u0022code\u0022:\u0022model_not_supported\u0022}}, and request 2 with HTTP 200 and body {\u0022choices\u0022:[{\u0022index\u0022:0,\u0022message\u0022:{\u0022role\u0022:\u0022assistant\u0022,\u0022content\u0022:\u0022Keep it tidy.\u0022}}]}.",
+      "when": "RunAsync is awaited for each run with a token that is never cancelled and with stderr captured.",
+      "then": "All three return 0, and each writes exactly one report and one history record. Run A: 1 request; stderr contains \u0027Hugging Face API error: HF API returned 402: credits depleted\u0027; the report and the record\u0027s Advice contain \u0027(AI advice unavailable this run: HF API returned 402: credits depleted)\u0027; the model is \u0027none\u0027 in both. Run B: 1 request; stderr contains \u0027Hugging Face API error: connection refused\u0027; the report and the record\u0027s Advice contain \u0027(AI advice unavailable this run: connection refused)\u0027; the model is \u0027none\u0027 in both. Run C: 2 requests; the report has \u0027**AI Model:** openai/gpt-oss-120b\u0027 and \u0027Keep it tidy.\u0027; the record has Model \u0027openai/gpt-oss-120b\u0027 and Advice \u0027Keep it tidy.\u0027; stderr does not contain \u0027Hugging Face API error:\u0027."
+    }
+  ]
+}

@@ -57,6 +57,7 @@ public sealed class MaintenanceOrchestrator
         var outcomes = new List<MaintenanceTaskOutcome>();
         foreach (var task in _taskFactory.CreateTasks(options))
         {
+            ct.ThrowIfCancellationRequested();
             _log($"Running plugin task: {task.Name}...");
             outcomes.Add(await RunTaskSafelyAsync(task, ct));
         }
@@ -86,7 +87,10 @@ public sealed class MaintenanceOrchestrator
             advice = await _hfClient.GetMaintenanceAdviceAsync(combinedText, insights, toolExecutor: _tools.Execute, ct: ct);
             usedModel = _hfClient.LastUsedModel ?? "?";
         }
-        catch (HttpRequestException ex)
+        // HttpClient reports its own request timeout as a cancellation too; only the run's token
+        // tells that apart from a cancelled run, which must still stop.
+        catch (Exception ex) when (ex is HttpRequestException ||
+                                   (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
             // Bug found this session: previously this exception propagated out of the whole
             // pipeline before history/report ever got written, so a real cleanup run (files
@@ -98,13 +102,19 @@ public sealed class MaintenanceOrchestrator
             usedModel = "none";
         }
 
+        // Nothing is saved for a cancelled run, even if the AI had answered by then. From here on
+        // the run finishes.
+        ct.ThrowIfCancellationRequested();
+
         Console.WriteLine();
         Console.WriteLine("══ AI RECOMMENDATIONS ══════════════════════════════════════════");
         Console.WriteLine(advice);
         Console.WriteLine("════════════════════════════════════════════════════════════════");
 
+        string? diskWarning = null;
         if (combinedSummary is { } summary)
         {
+            diskWarning = DiskSpaceWarning.Build(_history.LoadAll(), summary.Timestamp, summary.DriveFreeGBAfter);
             _history.AppendRun(new RunRecord(
                 summary.Timestamp, summary.CleanMode, usedModel,
                 summary.DriveFreeGBBefore, summary.DriveFreeGBAfter, summary.TotalReclaimableMB,
@@ -116,7 +126,7 @@ public sealed class MaintenanceOrchestrator
             _log("WARNING: scan script did not emit a RUN_SUMMARY_JSON line (older script version?) -- this run was not recorded to history.");
         }
 
-        var reportPath = _reportWriter.WriteWeeklyReport(combinedText, advice, usedModel, insights);
+        var reportPath = _reportWriter.WriteWeeklyReport(combinedText, advice, usedModel, insights, diskWarning);
         _log($"Report saved: {reportPath}");
 
         return 0;
@@ -134,6 +144,8 @@ public sealed class MaintenanceOrchestrator
         }
         catch (Exception ex)
         {
+            // Whatever a task throws once the run is cancelled, it is the run that ends.
+            ct.ThrowIfCancellationRequested();
             return new MaintenanceTaskOutcome(task.Name, "Plugin", 0, null, Success: false, ErrorMessage: ex.Message);
         }
     }

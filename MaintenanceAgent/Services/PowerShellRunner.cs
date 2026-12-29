@@ -1,6 +1,6 @@
-using System.Diagnostics;
 using System.Text.Json;
 using MaintenanceAgent.Models;
+using MaintenanceAgent.Services.Tasks;
 
 namespace MaintenanceAgent.Services;
 
@@ -38,37 +38,15 @@ public class PowerShellRunner
         var args = $"-ExecutionPolicy Bypass -NonInteractive -File \"{_scriptPath}\"";
         if (cleanMode) args += " -Clean -SkipDiskOptimize";
 
-        var psi = new ProcessStartInfo
-        {
-            FileName               = _pwshPath,
-            Arguments              = args,
-            RedirectStandardOutput = true,
-            RedirectStandardError  = true,
-            UseShellExecute        = false,
-            CreateNoWindow         = true
-        };
-
-        using var process = new Process { StartInfo = psi };
-        var stdout = new System.Text.StringBuilder();
-        var stderr = new System.Text.StringBuilder();
-
-        process.OutputDataReceived += (_, e) => { if (e.Data != null) stdout.AppendLine(e.Data); };
-        process.ErrorDataReceived  += (_, e) => { if (e.Data != null) stderr.AppendLine(e.Data); };
-
-        process.Start();
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
-        await process.WaitForExitAsync(ct);
-
-        var rawOutput  = stdout.ToString();
+        var (exitCode, rawOutput, stderr) = await ExternalProcessRunner.RunAsync(_pwshPath, args, null, ct);
         var reportFile = ParseSentinel(rawOutput, "REPORT_FILE:");
 
         return new ScanResult
         {
             RawOutput       = rawOutput,
             ReportFilePath  = reportFile ?? string.Empty,
-            ScriptSucceeded = process.ExitCode == 0,
-            ErrorMessage    = stderr.Length > 0 ? stderr.ToString() : null,
+            ScriptSucceeded = exitCode == 0,
+            ErrorMessage    = stderr.Length > 0 ? stderr : null,
             Summary         = ParseRunSummary(rawOutput)
         };
     }

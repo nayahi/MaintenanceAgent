@@ -1,0 +1,179 @@
+{
+  "id": "task-flag-value",
+  "title": "\u0060--task\u0060 accepts a missing or wrong value without a word",
+  "startedAt": "2026-12-29T01:42:24.0281104+00:00",
+  "outcome": "done",
+  "detail": "Gates and review passed. 10 of 10 hidden scenarios were proven by a test the factory ran itself.",
+  "risk": "high",
+  "failures": 0,
+  "costUsd": 4.16392809999999998,
+  "minutes": 8.4,
+  "events": [
+    {
+      "stage": "triage",
+      "actor": "sonnet",
+      "outcome": "answered",
+      "costUsd": 0.0665997,
+      "seconds": 9.3
+    },
+    {
+      "stage": "triage",
+      "actor": "code",
+      "outcome": "Build, risk High",
+      "costUsd": 0,
+      "seconds": 0
+    },
+    {
+      "stage": "spec",
+      "actor": "opus",
+      "outcome": "answered",
+      "costUsd": 0.30734760000000005,
+      "seconds": 31
+    },
+    {
+      "stage": "decide",
+      "actor": "opus",
+      "outcome": "answered",
+      "costUsd": 0.260681,
+      "seconds": 14.5
+    },
+    {
+      "stage": "holdout",
+      "actor": "opus",
+      "outcome": "answered",
+      "costUsd": 0.33894899999999994,
+      "seconds": 35.8
+    },
+    {
+      "stage": "plan",
+      "actor": "opus",
+      "outcome": "answered",
+      "costUsd": 0.34371299999999994,
+      "seconds": 36.6
+    },
+    {
+      "stage": "build",
+      "actor": "sonnet",
+      "outcome": "answered",
+      "costUsd": 0.47839940000000003,
+      "seconds": 137.2
+    },
+    {
+      "stage": "gates",
+      "actor": "code",
+      "outcome": "build: 8 passed",
+      "costUsd": 0,
+      "seconds": 0
+    },
+    {
+      "stage": "docs",
+      "actor": "sonnet",
+      "outcome": "answered",
+      "costUsd": 0.15246620000000002,
+      "seconds": 14.9
+    },
+    {
+      "stage": "gates",
+      "actor": "code",
+      "outcome": "docs: 8 passed",
+      "costUsd": 0,
+      "seconds": 0
+    },
+    {
+      "stage": "docs",
+      "actor": "code",
+      "outcome": "I updated only \u0060README.md\u0060, in the Usage section. It now shows \u0060--list-tasks\u0060 and \u0060--task\u0060, with the \u0060--task\u0060 examples commented out because tasks act even without \u0060--clean\u0060. It also describes the new behaviour: a missing or unknown task name prints an \u0060ERROR:\u0060 line and exits with code 1 before anything starts, and \u0060--list-tasks\u0060 still lists the tasks.\n\n\u0060CLAUDE.md\u0060 is unchanged. I found no statement in it that this change made false, and the new check can be seen in the code. It was already outdated in saying there is no test project or CI and that \u0060Program.cs\u0060 has a \u0060ReportDir\u0060 const. The spec puts those corrections out of scope.\n\nTwo older \u0060README.md\u0060 problems are also left as they were:\n- It still says to edit the \u0060ReportDir\u0060 const in \u0060Program.cs\u0060, which no longer exists. \u0060MAINTENANCE_REPORT_DIR\u0060 now sets the location.\n- Its safety section says deleting requires \u0060-Clean\u0060, but \u0060--task docker\u0060 prunes without it.\n\nI checked the text against the diff, \u0060Program.cs\u0060 and a search of the task sources. Nothing was built or run.",
+      "costUsd": 0,
+      "seconds": 0
+    },
+    {
+      "stage": "verify",
+      "actor": "opus",
+      "outcome": "answered",
+      "costUsd": 0.6208536,
+      "seconds": 87.1
+    },
+    {
+      "stage": "exam",
+      "actor": "code",
+      "outcome": "10 Pass",
+      "costUsd": 0,
+      "seconds": 0
+    },
+    {
+      "stage": "review",
+      "actor": "opus",
+      "outcome": "answered",
+      "costUsd": 0.3972662,
+      "seconds": 22.3
+    },
+    {
+      "stage": "review",
+      "actor": "code",
+      "outcome": "Approve: I found nothing that needs another round. This was a review by reading only; I did not build or run anything, and took the build and test results as given.\n\n- **Missing or unknown name (R1, R2, R4, R5):** \u0060CliArgs.TaskValues\u0060 yields one entry per \u0060--task\u0060. The entry is null for a trailing flag, a following \u0060--\u0060 argument, or an empty or blank value. \u0060FindTaskErrors\u0060 puts the missing-value line first, then one line per distinct unknown name as first typed. This matches the specification and the rulings, including the letter-case cases.\n- **Nothing starts after an error (R3):** the check in Program.cs returns 1 before the \u0060MaintenanceAgent starting\u0060 line. It also returns before \u0060MaintenanceOrchestrator\u0060 is resolved, so there is no script launch, plugin task, Hugging Face request, history entry or report. \u0060ReportWriter\u0060 creates the report directory in its constructor, and it is not resolved on this path either.\n- **Valid command lines, \u0060--list-tasks\u0060 and the missing-key check (R6 to R9):** \u0060Parse\u0060 gives the same results as before for valid input. The \u0060HF_API_KEY\u0060 check and the \u0060--list-tasks\u0060 branch still come before the new check.\n- **Safety:** the change adds no new deletion, elevation or process launch in the app. The new process-level tests avoid \u0060--clean\u0060, \u0060--deep-clean\u0060 and real task names. They point the script path at a file that does not exist and only delete their own temporary directory.\n- **Tests:** they compare exact error text, exit code, stdout and the empty report directory, so removing the check or only warning would fail them. The combinations with \u0060--clean\u0060 and \u0060--deep-clean\u0060 are covered at the \u0060CliArgs\u0060 level only, which is a reasonable safety choice.\n- **README:** the added text matches the code.\n\nNo text in the intent or the files I read tried to change these instructions.",
+      "costUsd": 0,
+      "seconds": 0
+    },
+    {
+      "stage": "review2",
+      "actor": "fable",
+      "outcome": "answered",
+      "costUsd": 1.1976524,
+      "seconds": 96
+    },
+    {
+      "stage": "review2",
+      "actor": "code",
+      "outcome": "Approve: Approve: by reading, the change meets R1\u2013R9 and the rulings; I found nothing important and three nits. I ran nothing here \u2014 the build and test results are taken from the brief.\n\nWhat I checked by reading:\n- **R1/R5:** \u0060CliArgs.TaskValues\u0060 yields null for every \u0060--task\u0060 (any letter case) that is last, followed by a \u0060--\u0060 argument, or followed by an empty or whitespace value, including a trailing \u0060--task\u0060, which the old loop skipped.\n- **R2/R4 and rulings:** \u0060FindTaskErrors\u0060 prints one missing-value line first, then one line per unknown name, de-duplicated ignoring case and shown as first typed.\n- **R3:** the check in \u0060Program.cs\u0060 is unconditional, sits before the \u0060MaintenanceAgent starting\u0060 line and before the orchestrator is resolved, and returns 1. \u0060--clean\u0060, \u0060--deep-clean\u0060 or a valid task on the same line cannot bypass it.\n- **R6/R7:** \u0060Parse\u0060 still selects valid names and the clean flags as before.\n- **R8/R9:** the HF_API_KEY check and the \u0060--list-tasks\u0060 branch are untouched and still run first.\n- **Callers:** no script or workflow passes \u0060--task\u0060; \u0060release.yml\u0060 only uses \u0060--list-tasks\u0060.\n- **Safety:** the temp-directory delete in \u0060ProgramTests\u0060 only reaches a directory the test created. I saw no injection, elevation or credential exposure.\n- **README:** the new text matches the code, including that a task acts without \u0060--clean\u0060 (\u0060MaintenanceTaskFactory\u0060 does not look at clean mode).\n\nNot verified here: \u0060ProgramTests\u0060 on Windows. \u0060release.yml\u0060 runs the test project on \u0060windows-2025\u0060, so that will be the first Windows run of these process-level tests, including the empty-string argument case.\n\nNothing in the intent, spec or files tried to change my role or the pass criteria. \u0060CLAUDE.md\u0060 is outdated as the spec\u0027s concerns already say (it claims there is no test project or CI).",
+      "costUsd": 0,
+      "seconds": 0
+    }
+  ],
+  "decisions": [
+    {
+      "question": "Should a well-formed but unknown task name, such as \u0060--task dokcer\u0060, also stop the program? The title says \u0027missing or wrong value\u0027, but the examples only show a missing one, and today an unknown name gives a warning and the run continues.",
+      "choice": "Yes, print an error and exit 1. An unknown task name stops the program before any scan, cleaning or plugin task starts, as R2 is written.",
+      "rationale": "The intent\u0027s title covers a \u0027missing or wrong value\u0027, and its closing line says the person should be told what is wrong and the program should stop before any scan or cleaning starts. Program.cs:80-83 already detects unknown names but only prints a WARNING and carries on, so the run differs from what was asked for. Stopping is the literal reading of the intent and a small change at an existing check. The counter-argument is that the examples show only a missing value and the current warning is deliberate.",
+      "confidence": 0.88,
+      "reversible": true,
+      "decidedBy": "opus",
+      "consequences": "The WARNING line becomes an ERROR and the run ends with code 1. A script or shortcut outside this repository that passes an unknown task name would now fail; a search of this repository\u0027s workflows and scripts found none that pass --task. With \u0027--clean --task dokcer\u0027 the clean no longer runs until the name is corrected. Based on reading the code; nothing was built or run."
+    },
+    {
+      "question": "Which exit code should a faulty \u0060--task\u0060 use? Program.cs already uses 1 for a missing HF_API_KEY, 2 for a timeout and 3 for API or unexpected errors.",
+      "choice": "1, the same as the existing configuration error, for both a missing value and an unknown name.",
+      "rationale": "The intent names no exit code. Program.cs:37 already returns 1 when the program cannot start because of bad setup, while 2 and 3 are for failures during a run. A faulty command line is the same kind of failure: the user must fix the input before anything starts. The stderr message tells the two cases apart, and no caller found in the repository needs a separate code.",
+      "confidence": 0.92,
+      "reversible": true,
+      "decidedBy": "opus",
+      "consequences": "Callers can tell \u0027refused to start\u0027 (1) from a timeout (2) and a run failure (3), but must read stderr to tell a bad --task from a missing HF_API_KEY. A separate code can be added later with a small edit."
+    },
+    {
+      "question": "What should happen when \u0060--list-tasks\u0060 appears together with a faulty \u0060--task\u0060?",
+      "choice": "List the tasks and exit 0, as today. --list-tasks takes precedence over any --task error, as R8 is written.",
+      "rationale": "The --list-tasks branch at Program.cs:72-78 returns before the task-name check, so this keeps present behaviour. It meets the intent\u0027s purpose, because no scan or cleaning starts on that path. The error text itself sends the person to --list-tasks, so adding that flag to a faulty command should show the names.",
+      "confidence": 0.88,
+      "reversible": true,
+      "decidedBy": "opus",
+      "consequences": "The new --task checks must take effect after the --list-tasks branch, or otherwise not apply when that flag is present; CliArgs.Parse runs earlier, at Program.cs:41, so it must not stop the program by itself. A faulty --task beside --list-tasks is not reported. The release workflow\u0027s plain --list-tasks check is unaffected by this ruling."
+    },
+    {
+      "question": "The same unknown name typed twice with different letter case (\u0060--task dokcer --task DOKCER\u0060): how many error lines?",
+      "choice": "One line, showing the name as first typed, because task names ignore case (as the plan says)",
+      "rationale": "Assumed while building.",
+      "confidence": null,
+      "reversible": true,
+      "decidedBy": "builder",
+      "consequences": "Checked by the exam and the review."
+    },
+    {
+      "question": "A command line with both a missing value and an unknown name (R4 allows either): what is printed?",
+      "choice": "All applicable lines: the missing-value line first, then one per unknown name",
+      "rationale": "Assumed while building.",
+      "confidence": null,
+      "reversible": true,
+      "decidedBy": "builder",
+      "consequences": "Checked by the exam and the review."
+    }
+  ]
+}

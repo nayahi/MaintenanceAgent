@@ -1,0 +1,71 @@
+{
+  // Model names are aliases, so each role follows the newest release of its family.
+  // maxUsd is a ceiling for one call at API list price. tools: what exists. allow: what runs unasked.
+  // skills: folders in .claude/skills that are put into the prompt every time. A role without one is refused.
+  "roles": {
+    "intake":  { "skills": ["rate-work"], "model": "sonnet", "effort": "medium", "maxUsd": 1.5, "tools": ["Read", "Glob", "Grep"], "allow": ["Read", "Glob", "Grep"] },
+    "triage":  { "skills": ["rate-work"], "model": "sonnet", "effort": "medium", "maxUsd": 1.0, "tools": ["Read", "Glob", "Grep"], "allow": ["Read", "Glob", "Grep"] },
+    "wayfind": { "skills": ["chart-the-way"], "model": "opus",   "effort": "high",   "maxUsd": 3.0, "tools": ["Read", "Glob", "Grep"], "allow": ["Read", "Glob", "Grep"] },
+    "route":   { "skills": ["chart-the-way"], "model": "opus",   "effort": "medium", "maxUsd": 2.0, "tools": ["Read", "Glob", "Grep"], "allow": ["Read", "Glob", "Grep"] },
+    "decide":  { "skills": ["decide-well"], "model": "opus",   "effort": "medium", "maxUsd": 1.5, "tools": ["Read", "Glob", "Grep"], "allow": ["Read", "Glob", "Grep"] },
+    "appeal":  { "skills": ["decide-well"], "model": "fable",  "effort": "high",   "maxUsd": 4.0, "tools": ["Read", "Glob", "Grep"], "allow": ["Read", "Glob", "Grep"] },
+    "spec":    { "skills": ["write-spec"], "model": "opus",   "effort": "medium", "maxUsd": 2.0, "tools": ["Read", "Glob", "Grep"], "allow": ["Read", "Glob", "Grep"] },
+    "holdout": { "skills": ["design-tests"], "model": "opus",   "effort": "medium", "maxUsd": 2.0, "tools": ["Read", "Glob", "Grep"], "allow": ["Read", "Glob", "Grep"] },
+    "plan":    { "skills": ["design-code"], "model": "opus",   "effort": "medium", "maxUsd": 2.5, "tools": ["Read", "Glob", "Grep"], "allow": ["Read", "Glob", "Grep"] },
+    "build":   { "skills": ["build-test-first", "design-code", "design-tests"], "model": "sonnet", "effort": "high",   "maxUsd": 5.0, "tools": ["Read", "Glob", "Grep", "Edit", "Write", "Bash"],
+                 "allow": ["Read", "Glob", "Grep", "Edit", "Write", "Bash(dotnet build *)", "Bash(dotnet test *)", "Bash(git diff *)", "Bash(git status *)", "Bash(git log *)"] },
+    "docs":    { "skills": ["write-docs"], "model": "sonnet", "effort": "medium", "maxUsd": 1.5, "tools": ["Read", "Glob", "Grep", "Edit", "Write"], "allow": ["Read", "Glob", "Grep", "Edit", "Write"] },
+    "verify":  { "skills": ["design-tests"], "model": "opus",   "effort": "medium", "maxUsd": 4.0, "tools": ["Read", "Glob", "Grep", "Edit", "Write", "Bash"],
+                 "allow": ["Read", "Glob", "Grep", "Edit", "Write", "Bash(dotnet build *)", "Bash(dotnet test *)"] },
+    "review":  { "skills": ["review-change", "design-code"], "model": "opus",   "effort": "high",   "maxUsd": 3.0, "tools": ["Read", "Glob", "Grep"], "allow": ["Read", "Glob", "Grep"] },
+    "review2": { "skills": ["review-change", "design-code"], "prompt": "review", "model": "fable",  "effort": "high",   "maxUsd": 5.0, "tools": ["Read", "Glob", "Grep"], "allow": ["Read", "Glob", "Grep"] },
+    "retro":   { "skills": ["learn-from-runs"], "model": "opus",   "effort": "high",   "maxUsd": 3.0, "tools": ["Read", "Glob", "Grep"], "allow": ["Read", "Glob", "Grep"] }
+  },
+  // Every rejected attempt moves one rung down this list. High-risk items start on the second rung.
+  "builderLadder": [
+    { "model": "sonnet", "effort": "high" },
+    { "model": "sonnet", "effort": "xhigh" },
+    { "model": "opus",   "effort": "high" },
+    { "model": "opus",   "effort": "xhigh" },
+    { "model": "fable",  "effort": "high" }
+  ],
+  "limits": { "maxRunUsd": 20, "maxFailures": 7, "replanAfter": 4, "stageTimeoutMinutes": 40, "maxChangedLines": 1500, "maxSlices": 5, "maxItemsPerSession": 3 },
+  "gates": [
+    // Also fails on a method with too many paths through it, see factory/quality.
+    { "name": "build", "exe": "dotnet", "args": ["build", "MaintenanceAgent/MaintenanceAgent.csproj", "--no-incremental", "-warnaserror", "-p:CustomAfterMicrosoftCommonTargets={root}/factory/quality/design.targets", "-nologo", "-v", "q"] },
+    { "name": "tests", "exe": "dotnet", "args": ["test", "tests/MaintenanceAgent.Tests/MaintenanceAgent.Tests.csproj", "-nologo", "-v", "q"] },
+    { "name": "vulnerable packages", "exe": "dotnet", "args": ["list", "MaintenanceAgent/MaintenanceAgent.csproj", "package", "--vulnerable", "--include-transitive"],
+      "failIfOutputMatches": "has the following vulnerable packages" }
+  ],
+  "holdouts": {
+    "testFile": "tests/MaintenanceAgent.Tests/FactoryExamTests.cs",
+    "className": "FactoryExamTests",
+    "project": "tests/MaintenanceAgent.Tests/MaintenanceAgent.Tests.csproj",
+    // Below this share of scenarios with a green test, the exam proved too little and the item cannot pass.
+    "minProvenShare": 0.6
+  },
+  "paths": {
+    // The factory may not change its own rules, its workflows, or files that decide how a build runs.
+    "frozen": ["factory/**", ".github/**", ".claude/**", "LICENSE", ".gitignore", ".gitattributes", "**/Directory.Build.*", "Directory.Build.*", "**/nuget.config", "nuget.config", "global.json", "**/.editorconfig", "**/.globalconfig", "tests/MaintenanceAgent.Tests/FactoryExamTests.cs"],
+    // These delete files or run as SYSTEM: always high risk, always two reviewers from different models.
+    "guarded": ["Scripts/**", "MaintenanceAgent/Services/Tasks/**", "MaintenanceAgent/Services/PowerShellRunner.cs", "MaintenanceAgent/Services/CliArgs.cs"],
+    "tests": ["tests/**"]
+  },
+  // Tests may repeat themselves: a test that reads on its own is worth more than a shared helper.
+  "duplicates": { "minLines": 5, "files": ["MaintenanceAgent/**/*.cs", "Scripts/**/*.ps1"] },
+  "intake": {
+    // Score = (value + urgency + risk reduction) / effort. At least 10 is priority 1, 4 is 2, 2 is 3, the rest 4.
+    "bands": [10, 4, 2],
+    // Each two weeks of waiting moves a story up one priority.
+    "ageDays": 14,
+    "maxStories": 20,
+    // Only stories somebody opted in, by giving them the label "factory" in Jira.
+    "jiraQuery": "labels = factory AND statusCategory != Done ORDER BY created ASC",
+    // Copying a story to a public repository publishes it. Set to true only if everything the query finds may be public.
+    "copyJiraToPublicRepository": false
+  },
+  "decisions": {
+    "appealBelowConfidence": 0.7,
+    "hardStops": ["credential", "payment", "legal", "irreversibleExternal"]
+  }
+}

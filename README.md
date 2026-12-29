@@ -2,6 +2,8 @@
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
 
+> Changes to this app can be built by its own [software factory](factory/README.md): write down what you want, get a tested and reviewed commit.
+
 A .NET 8 console app that orchestrates a weekly Windows maintenance routine:
 
 1. Runs a PowerShell 7 disk-cleanup scan script.
@@ -88,13 +90,28 @@ Some categories (Docker, DISM, Windows Update cache) need Docker running / admin
 
 ### 3. Reports directory
 
-The PowerShell script's own report, the app's combined Markdown report, and `history.jsonl` (see below) are all saved to `C:\Users\nayah\MaintenanceReports\`. Update the `ReportDir` const in `Program.cs` if you want a different location.
+The PowerShell script's own report, the app's combined Markdown report, and `history.jsonl` (see below) are all saved to `%USERPROFILE%\MaintenanceReports`. Set `MAINTENANCE_REPORT_DIR` to move the last two; the script has its own `-ReportDir` parameter.
 
 ### Recommendation history and insights
 
 Every run appends one line to `history.jsonl` in the reports directory: timestamp, whether it was a clean run, the model used, drive free space before/after, and — per category — how much was scanned vs. actually freed (freed is only populated on `-Clean` runs). Before asking the AI for advice, the app loads the last 10 runs and builds a compact summary (drive-space trend, and per category: average MB freed across actual cleans, and how often the AI recommended it) — that summary is appended to the prompt sent to the model, and also shown in the saved `.md` report under "Historical Insights" so you can see exactly what the AI was told.
 
 This means categories that reliably free real space get reinforced over time, and categories the AI keeps suggesting that never actually get cleaned get called out. There's no separate config for this — it's automatic once `history.jsonl` has at least one prior run. Delete `history.jsonl` (or move it aside) to reset the learning.
+
+### Disk space warning
+
+The app's Markdown report gets a `## Disk Space Warning` section, above the AI recommendations, in either of these cases:
+
+- **C: is forecast to be full within 28 days.** The forecast is a straight line from the earliest run recorded 6 to 56 days ago to this run. The warning states the free space, the days left, and how much was lost over what period.
+- **Less than 20 GB is free now**, and the forecast above does not apply. This works even with no history.
+
+Otherwise the report has no such section. The warning still appears if the AI request fails. It is not printed to the console, and it starts no cleanup.
+
+Keep in mind:
+
+- The warning needs the scan script's `RUN_SUMMARY_JSON` line. Without it, the report has no warning.
+- Free space is measured by the scan script, before any plugin task runs, so it does not reflect what `--task` or `--deep-clean` freed in the same run.
+- A straight line between two runs is a rough guide: one large install can trigger the warning for weeks, and one large cleanup can hide a steady decline.
 
 ### AI tool calling (deeper analysis on demand)
 
@@ -117,6 +134,8 @@ pwsh -ExecutionPolicy Bypass -File "C:\Users\nayah\Scripts\ScheduleMaintenanceTa
 
 This schedules the raw disk cleanup only. The C# MaintenanceAgent (AI summarization layer) is not itself scheduled — run it manually or wire up your own scheduled task pointing at `dotnet run` if you want the AI report generated automatically too. If you do, set `HF_API_KEY` as a **system-level** environment variable so it's visible to the SYSTEM account.
 
+The scheduled PowerShell task alone never shows the [disk space warning](#disk-space-warning) and adds nothing to `history.jsonl`; both come from the C# agent.
+
 ## Usage
 
 ```powershell
@@ -130,7 +149,17 @@ dotnet run --project MaintenanceAgent
 # purpose so a casual copy-paste of this block never deletes anything by accident.
 # Uncomment (drop the leading '#') whenever you actually want to free space:
 # dotnet run --project MaintenanceAgent -- --clean
+
+# List the plugin task names and descriptions, then exit
+dotnet run --project MaintenanceAgent -- --list-tasks
+
+# Run a plugin task. It acts even without --clean, so these are commented out too:
+# the docker task removes unused images and volumes and restarts Docker Desktop.
+# dotnet run --project MaintenanceAgent -- --task docker
+# dotnet run --project MaintenanceAgent -- --task onedrive
 ```
+
+`--task` needs a task name from `--list-tasks` (letter case doesn't matter); repeat it to run more than one. If the name is missing (nothing after `--task`, a blank value, or another `--` flag) or matches no task, the app prints an `ERROR:` line and exits with code 1 before any scan, cleaning or task starts, even if the command line also has `--clean` or `--deep-clean`. `--list-tasks` still lists the tasks in that case.
 
 Output includes the raw scan results, AI-generated recommendations, and the path to the saved Markdown report.
 
@@ -138,6 +167,21 @@ Output includes the raw scan results, AI-generated recommendations, and the path
 
 **`Hugging Face API error: The requested name is valid, but no data of the requested type was found.`**
 This is a DNS-level failure, not an HF API error — it means the app is trying to reach a hostname that no longer resolves. Make sure you're on a build that posts to `https://router.huggingface.co/v1/chat/completions` (HF retired the old per-model `api-inference.huggingface.co/models/{model}/...` endpoint).
+
+**The Hugging Face request times out**
+Each request to Hugging Face has a 90-second limit. If one exceeds it, the app prints a `Hugging Face API error:` line and finishes the run as it does after an HTTP error: the report says `(AI advice unavailable this run: ...)` in place of the advice, the run is still added to `history.jsonl` (if the scan script emitted its `RUN_SUMMARY_JSON` line), and the exit code is 0. The request is not retried and no fallback model is tried. This is separate from the [15-minute limit on the whole run](#run-ended-early).
+
+<a id="run-ended-early"></a>
+**`Operation timed out after 15 minutes.` or `Stopped by Ctrl+C.`**
+A run has a 15-minute limit. Reaching it prints the first message and exits with code 2. Pressing Ctrl+C prints the second and exits with code 130. If either happens before or during the AI request, no history entry or report is saved.
+
+In both cases the app stops the programs it started (the scan script and the plugin tasks' commands), along with anything still running under them. It starts no further ones. If it cannot stop a program, it prints `WARNING: could not stop <program>; it, or a program it started, may still be running.` The app does not do this if it is ended another way, such as by closing its window or from Task Manager.
+
+Nothing is undone:
+
+- Files already deleted are not restored.
+- A `--clean` run stopped while clearing the Windows Update download cache can leave the Windows Update service (`wuauserv`) stopped.
+- Docker Desktop, if the docker task has restarted it, is left running. If the run ends after the task closed it and before the restart, it stays closed.
 
 **401/403 from the HF API**
 Your token likely lacks the "Inference Providers" permission. Generate a new fine-grained token at [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens) with that scope explicitly checked.
