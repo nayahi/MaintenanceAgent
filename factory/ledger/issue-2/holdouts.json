@@ -1,0 +1,84 @@
+{
+  "scenarios": [
+    {
+      "id": "H1",
+      "requirementId": "R2",
+      "title": "Forecast warning uses this run\u0027s DriveFreeGBAfter and keeps \u0027.\u0027 decimals under a comma locale",
+      "given": "Two independent cases, each with its own empty report directory. A stub scan process prints ordinary scan text plus one RUN_SUMMARY_JSON line with Timestamp 2026-03-31T09:00:00, and a stub HTTP handler returns the advice \u0027Clear the npm cache\u0027. Case A: history.jsonl has one record, Timestamp 2026-03-01T09:00:00, DriveFreeGBBefore 90, DriveFreeGBAfter 100; this run has DriveFreeGBBefore 35 and DriveFreeGBAfter 40. Case B: the current culture (and default thread culture) uses \u0027,\u0027 as decimal separator, for example a clone of the invariant culture with NumberDecimalSeparator \u0027,\u0027; the record at 2026-03-01T09:00:00 has DriveFreeGBAfter 101.2 and this run has DriveFreeGBAfter 40.5.",
+      "when": "MaintenanceOrchestrator.RunAsync is run once per case in scan-only mode with no tasks requested, and the single WeeklyAIReport_*.md in that directory is read.",
+      "then": "RunAsync returns 0 in both cases. Case A\u0027s report contains exactly one line starting \u0027WARNING: C:\u0027, and it is exactly: \u0027WARNING: C: has 40 GB free and is on course to be full in about 20 days. It lost 60 GB over the last 30 days.\u0027 Case B\u0027s only such line is exactly: \u0027WARNING: C: has 40.5 GB free and is on course to be full in about 20 days. It lost 60.7 GB over the last 30 days.\u0027"
+    },
+    {
+      "id": "H2",
+      "requirementId": "R1",
+      "title": "Baseline range is 6 to 56 days inclusive and fractional days are kept",
+      "given": "Four independent cases, each with its own report directory, a working AI stub and a stub scan whose summary Timestamp is 2026-03-31T09:00:00. Case A: records at 2026-02-03T08:59:59 with DriveFreeGBAfter 500 (one second over 56 days) and at 2026-02-03T09:00:00 with 100 (exactly 56 days); this run has 30. Case B: one record at 2026-03-25T09:00:00 with 60 (exactly 6 days); this run has 48. Case C: one record at 2026-03-25T09:00:01 with 60 (one second under 6 days); this run has 48. Case D: one record at 2026-03-24T18:36:00 with 53.2 (6.6 days); this run has 40.",
+      "when": "RunAsync is run once per case, scan-only with no tasks, and the Markdown report is read.",
+      "then": "Case A contains the line \u0027WARNING: C: has 30 GB free and is on course to be full in about 24 days. It lost 70 GB over the last 56 days.\u0027 Case B contains \u0027WARNING: C: has 48 GB free and is on course to be full in about 24 days. It lost 12 GB over the last 6 days.\u0027 Case C contains neither \u0027## Disk Space Warning\u0027 nor any line starting \u0027WARNING: C:\u0027. Case D contains \u0027WARNING: C: has 40 GB free and is on course to be full in about 20 days. It lost 13.2 GB over the last 7 days.\u0027"
+    },
+    {
+      "id": "H3",
+      "requirementId": "R2",
+      "title": "The 28-day limit is inclusive and is checked before rounding",
+      "given": "Two independent cases, each with its own report directory, a working AI stub and a stub scan whose summary Timestamp is 2026-03-31T09:00:00. The only history record is at 2026-03-01T09:00:00. Case A: the record has DriveFreeGBAfter 58 and this run has 28 (exactly 28 days left). Case B: the record has 58.4 and this run has 28.4 (about 28.4 days left, which would round to 28).",
+      "when": "RunAsync is run once per case, scan-only with no tasks, and the Markdown report is read.",
+      "then": "Case A contains exactly one warning line: \u0027WARNING: C: has 28 GB free and is on course to be full in about 28 days. It lost 30 GB over the last 30 days.\u0027 Case B has no \u0027## Disk Space Warning\u0027 heading and no line starting \u0027WARNING: C:\u0027."
+    },
+    {
+      "id": "H4",
+      "requirementId": "R3",
+      "title": "Low space warning: strict 20 GB limit, stable or growing space, and never both warnings",
+      "given": "Seven independent cases, each with its own report directory, a working AI stub and a stub scan whose summary Timestamp is 2026-03-31T09:00:00. Where there is history, it is one record at 2026-03-01T09:00:00. Free space is DriveFreeGBAfter. A: no history file, 12.5 now. B: no history file, 20 now. C: no history file, 19.9 now. D: record 15, 15 now. E: record 10, 15 now. F: record 20, 19 now (570 days left). G: record 72, 12 now (6 days left).",
+      "when": "RunAsync is run once per case, scan-only with no tasks, and all lines of the report starting \u0027WARNING: C:\u0027 are collected.",
+      "then": "A: exactly one line, \u0027WARNING: C: has only 12.5 GB free.\u0027 B: no such line and no \u0027## Disk Space Warning\u0027 heading. C: exactly one line, \u0027WARNING: C: has only 19.9 GB free.\u0027 D and E: exactly one line each, \u0027WARNING: C: has only 15 GB free.\u0027 F: exactly one line, \u0027WARNING: C: has only 19 GB free.\u0027 G: exactly one line, \u0027WARNING: C: has 12 GB free and is on course to be full in about 6 days. It lost 60 GB over the last 30 days.\u0027"
+    },
+    {
+      "id": "H5",
+      "requirementId": "R4",
+      "title": "Both kinds of warning sit under their own heading, above the AI recommendations",
+      "given": "Two independent cases, each with its own report directory, an AI stub returning \u0027Clear the npm cache\u0027, and a stub scan whose summary Timestamp is 2026-03-31T09:00:00. Case A: one history record at 2026-03-01T09:00:00 with DriveFreeGBAfter 100, and 40 now. Case B: no history file, and 12.5 now.",
+      "when": "RunAsync is run once per case, scan-only with no tasks, and the position of each line in the Markdown report is compared.",
+      "then": "In both reports the heading line \u0027## Disk Space Warning\u0027 appears exactly once. The order of lines is: \u0027# Weekly Maintenance Report\u0027, the line starting \u0027**Generated:**\u0027, the line starting \u0027**AI Model:**\u0027, \u0027## Disk Space Warning\u0027, the warning line, \u0027## AI Recommendations\u0027, \u0027Clear the npm cache\u0027, \u0027## Raw Scan Output\u0027. The warning line is \u0027WARNING: C: has 40 GB free and is on course to be full in about 20 days. It lost 60 GB over the last 30 days.\u0027 in case A and \u0027WARNING: C: has only 12.5 GB free.\u0027 in case B. No other \u0027## \u0027 heading lies between \u0027## Disk Space Warning\u0027 and the warning line. Case A also still has \u0027## Historical Insights (fed to the AI for this run)\u0027 between \u0027## AI Recommendations\u0027 and \u0027## Raw Scan Output\u0027."
+    },
+    {
+      "id": "H6",
+      "requirementId": "R5",
+      "title": "A healthy disk leaves the report exactly as it is today",
+      "given": "Four independent cases, each with its own report directory, an AI stub returning \u0027Clear the npm cache\u0027 and a stub scan whose summary Timestamp is 2026-03-31T09:00:00. A: one record at 2026-03-01T09:00:00 with DriveFreeGBAfter 200, 170 now. B: one record at 2026-03-01T09:00:00 with 100, 120 now. C: no history file, 50 now. D: one record at 2026-03-29T09:00:00 with 60, 50 now.",
+      "when": "RunAsync is run once per case, scan-only with no tasks. The report is read, any byte order mark is dropped and line endings are normalised to \\n.",
+      "then": "No report contains \u0027## Disk Space Warning\u0027 or a line starting \u0027WARNING: C:\u0027. In case C the \u0027## \u0027 headings are exactly \u0027## AI Recommendations\u0027 then \u0027## Raw Scan Output\u0027. In A, B and D they are exactly \u0027## AI Recommendations\u0027, \u0027## Historical Insights (fed to the AI for this run)\u0027, \u0027## Raw Scan Output\u0027. In case C the text from the \u0027**AI Model:**\u0027 line up to \u0027## Raw Scan Output\u0027 is exactly \u0027**AI Model:** zai-org/GLM-5.2\\n\\n---\\n\\n## AI Recommendations\\n\\nClear the npm cache\\n\\n---\\n\\n## Raw Scan Output\u0027 when HuggingFaceClient is built with its default model, so no extra blank lines or separators were added."
+    },
+    {
+      "id": "H7",
+      "requirementId": "R6",
+      "title": "Both warnings still appear when the AI request fails",
+      "given": "Two independent cases, each with its own report directory. The stub HTTP handler always answers status 402 with body \u0027credits depleted\u0027. The stub scan\u0027s summary Timestamp is 2026-03-31T09:00:00. Case A: one history record at 2026-03-01T09:00:00 with DriveFreeGBAfter 100, 40 now. Case B: no history file, 12.5 now.",
+      "when": "RunAsync is run once per case, scan-only with no tasks, and the report and history.jsonl are read.",
+      "then": "RunAsync returns 0 in both cases. Both reports contain \u0027(AI advice unavailable this run: HF API returned 402: credits depleted)\u0027. Case A\u0027s report also contains \u0027## Disk Space Warning\u0027 and \u0027WARNING: C: has 40 GB free and is on course to be full in about 20 days. It lost 60 GB over the last 30 days.\u0027 Case B\u0027s report also contains \u0027## Disk Space Warning\u0027 and \u0027WARNING: C: has only 12.5 GB free.\u0027 HistoryStore.LoadAll() then returns 2 records in case A and 1 in case B."
+    },
+    {
+      "id": "H8",
+      "requirementId": "R7",
+      "title": "A missing or malformed run summary gives a report without a warning and no history record",
+      "given": "Two independent cases, each with its own report directory and an AI stub returning \u0027Clear the npm cache\u0027. In both, history.jsonl holds two valid records: 2026-03-01T09:00:00 with DriveFreeGBAfter 100 and 2026-03-24T09:00:00 with DriveFreeGBAfter 5. Case A: the stub scan prints \u0027Scan complete\u0027 and no RUN_SUMMARY_JSON line. Case B: the stub scan prints \u0027Scan complete\u0027 and the cut-off line \u0027RUN_SUMMARY_JSON:{\u0022Timestamp\u0022:\u00222026-03-31T09:00:00\u0022,\u0022DriveFreeGBAfter\u0022:\u0027.",
+      "when": "The bytes of history.jsonl are saved, RunAsync is run once per case (scan-only, no tasks), and the directory is inspected.",
+      "then": "In both cases RunAsync returns 0 and exactly one WeeklyAIReport_*.md exists. It contains \u0027Clear the npm cache\u0027 and \u0027Scan complete\u0027, and has no \u0027## Disk Space Warning\u0027 heading and no line starting \u0027WARNING: C:\u0027. history.jsonl is byte-for-byte unchanged."
+    },
+    {
+      "id": "H9",
+      "requirementId": "R8",
+      "title": "Existing history with more than ten runs, damaged lines and out-of-order records still gives the right baseline",
+      "given": "A history.jsonl with these lines in this order: a valid record at 2025-12-31T09:00:00 with DriveFreeGBAfter 300 (90 days before the run); a valid record at 2026-03-05T09:00:00 with 95; the damaged line \u0027{ cut off\u0027; a valid scan-only record (CleanMode false) at 2026-03-01T09:00:00 with 100; an empty line; then twelve valid records with CleanMode true, one per day from 2026-03-10T09:00:00 to 2026-03-21T09:00:00, each with 45. The stub scan\u0027s summary has Timestamp 2026-03-31T09:00:00, CleanMode false, DriveFreeGBBefore 40 and DriveFreeGBAfter 40. The AI stub returns \u0027Clear the npm cache\u0027.",
+      "when": "RunAsync is run once, scan-only with no tasks, and the report and history.jsonl are read.",
+      "then": "RunAsync returns 0. The report\u0027s only line starting \u0027WARNING: C:\u0027 is \u0027WARNING: C: has 40 GB free and is on course to be full in about 20 days. It lost 60 GB over the last 30 days.\u0027 All the original content of history.jsonl is unchanged as a prefix of the file, and exactly one non-empty line was added. That line is a JSON object whose property names are exactly Timestamp, CleanMode, Model, DriveFreeGBBefore, DriveFreeGBAfter, TotalReclaimableMB, Categories, Advice, with DriveFreeGBAfter 40 and Advice \u0027Clear the npm cache\u0027. HistoryStore.LoadAll() goes from 15 records to 16."
+    },
+    {
+      "id": "H10",
+      "requirementId": "R9",
+      "title": "A warning changes only the report: not the exit code, the tasks or what the AI receives",
+      "given": "A report directory whose history.jsonl has one record at 2026-03-01T09:00:00 with DriveFreeGBAfter 100 and one category labelled \u0027npm cache\u0027. The stub scan prints under 1000 characters, including \u0027Scan complete\u0027 and a summary with Timestamp 2026-03-31T09:00:00 and DriveFreeGBAfter 12 (about 4 days left). A real MaintenanceTaskFactory holds one harmless fake opt-in IMaintenanceTask named \u0027fake\u0027 that only counts its calls. The stub HTTP handler saves each request body and returns \u0027Clear the npm cache\u0027. The expected insights text is computed beforehand with InsightsBuilder.BuildSummary(store.LoadRecent(10)).",
+      "when": "RunAsync is run once with CleanMode false, DeepClean false and no requested task names, and the saved request, the fake task and the report are inspected.",
+      "then": "RunAsync returns 0 and the fake task was called 0 times. Exactly one HTTP request was sent. The decoded content of its user message contains the stub scan\u0027s text and the precomputed insights text unchanged, and no message in the request contains \u0027Disk Space Warning\u0027 or \u0027WARNING: C:\u0027. The report contains \u0027WARNING: C: has 12 GB free and is on course to be full in about 4 days. It lost 88 GB over the last 30 days.\u0027 exactly once, before \u0027## AI Recommendations\u0027; the text after \u0027## Raw Scan Output\u0027 does not contain \u0027WARNING: C:\u0027."
+    }
+  ]
+}
